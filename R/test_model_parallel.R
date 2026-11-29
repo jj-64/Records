@@ -133,13 +133,15 @@ test_model_parallel <- function(
 
   results$ldm_sequential <- test_ldm_sequential(
     X = X,
-    alpha = alpha
+    alpha = alpha,
+    obs_type = obs_type,
+    record_times = record_times
   )
 
   results$ldm_trend <- test_ldm_trend(
     X = X,
     alpha = alpha,
-    obs_type = "records",
+    obs_type = obs_type,
     record_times = record_times,
     min_rsq = min_rsq
   )
@@ -193,6 +195,17 @@ test_model_parallel <- function(
     ),
     stringsAsFactors = FALSE
   )
+
+  rownames(decision_table) = c("Classical Record Count Test",
+                               "DTRW Record Count Test",
+                               "YNM Record Count Test",
+                               "YNM Chi-sqaure Test",
+                               "YNM Test based on Record Gaps",
+                               "LDM Record Count Test",
+                               "LDM Sen-Inspired Sequential Test",
+                               "LDM Trend Test",
+                               "Classical Serial Independence Test",
+                               "DTRW Increments Test")
 
   ## ------------------------------------------------------
   ## Model vote count
