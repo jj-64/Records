@@ -6,19 +6,27 @@
 \usage{
 test_model_permutations(
   X,
+  obs_type = c("all", "records"),
+  record_times = NULL,
   alpha = 0.05,
   lag = 10,
   warmup = 2,
-  K = NULL,
-  verbose = TRUE,
-  obs_type = c("all", "records"),
-  record_times = NULL,
   approximate = FALSE,
-  one.sided = FALSE
+  one.sided = FALSE,
+  method = "Holm",
+  K = NULL,
+  gamma = NULL,
+  min_rsq = 0.8,
+  iid_test_type = "Ljung-Box",
+  verbose = TRUE
 )
 }
 \arguments{
 \item{X}{Numeric vector. The observed series.}
+
+\item{obs_type}{String. "all" or "records" depending on the series provided.}
+
+\item{record_times}{(Default = NA) record times in case obs_type = "records"}
 
 \item{alpha}{Numeric. Significance level for all tests (default = 0.05).}
 
@@ -26,33 +34,37 @@ test_model_permutations(
 
 \item{warmup}{Integer. Warm-up parameter for YNM test (default = 2).}
 
-\item{K}{Integer. minimum number of observation in bin for YNM test (default is NULL)}
+\item{approximate}{Logical, if \code{TRUE} use the asymptotic normal approximation
+(default = \code{FALSE} for the exact quantile test).}
+
+\item{one.sided}{Logical, if \code{TRUE} perform a one-sided test
+(default = \code{FALSE} for two-sided).}
+
+\item{method}{Character, p-value combination method: one of
+\code{"Bonf"}, \code{"Holm"}, \code{"Sidak"}, or \code{"Chisq"} (default = "Bonf").}
+
+\item{K}{Optional. Number of partitions in \link{test_ynm_chisq} test.
+If given, force exactly K partitions using quantiles.}
+
+\item{gamma}{Numeric. Optional. Force if estimated_gamma = FALSE.}
+
+\item{min_rsq}{Numeric. The minimum R-square accepted for a good linear fit (Default = 0.8)}
+
+\item{iid_test_type}{Character string specifying the portmanteau statistic.}
 
 \item{verbose}{logical default is FALSE, summary is not printed}
-
-\item{obs_type}{String. "all" if data provided is the whole series \eqn{X_t} or
-"records" if the underlying series is \eqn{R_n}. In this case, the parameter
-record_times must be provided.}
-
-\item{record_times}{Numeric vector of the occurence times of records. (Default is NA).
-Forced in case "obs_type" = "records"}
-
-\item{approximate}{Logical, if \code{TRUE} use the asymptotic normal approximation for DTRW \eqn{N_T}-test
-(default = \code{FALSE} for the exact quantile test). Forced when obs_type = "records".}
-
-\item{one.sided}{Logical, if \code{TRUE} perform a one-sided test for DTRW \eqn{N_T}-test
-(default = \code{FALSE} for two-sided). Forced when obs_type = "records".}
 }
 \value{
 A list containing:
 
 1 - decision: A data frame with 24 rows:
 \describe{
-\item{majority_decision}{The most winning test according to all permutations}
+\item{majority_decision}{The name of the most winning test according to all permutations}
 \item{stability}{The proportion for the most winning test among all permutations}
 \item{entropy}{entropy}
-\item{permutation_results}{dataframe of all permutaion results}
-\item{summary}{dataframe of summay count for each test}
+\item{permutation_results}{dataframe of all permutaion results including permutation name,
+accepted test, acception order and accepted model}
+\item{summary}{dataframe of summay count for each test and proportion}
 }
 
 2-  summary: A Summary of accepted models across permutations

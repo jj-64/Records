@@ -71,22 +71,32 @@ tests = test_model_by_vote(X=rnorm(50), obs_type = "all", alpha = 0.05)
 }
 # > tests$summary
 # $final_decision
-# [1] 3
+# [1] "iid"
 #
 # $leading_model
-# [1] no
-# Levels: dtrw iid no ynm
+# [1] "iid"
 #
 # $agreement
-# [1] 0.7272727
+# [1] 0.666666
 #
 # $confidence
-# [1] 0.6363636
+# [1] 0.333333
 #
 # $model_scores
 # model count proportion
-# 3    no     8 0.72727273
-# 1  dtrw     1 0.09090909
-# 2   iid     1 0.09090909
-# 4   ynm     1 0.09090909
+# iid     2   0.66666666
+# dtrw    1   0.3333333
+
+# tests$decisions
+# test decision
+# Classical Record Count Test                      iid_rec_count      iid
+# DTRW Record Count Test                          dtrw_rec_count     dtrw
+# YNM Record Count Test                            ynm_rec_count       no
+# YNM Chi-sqaure Test                                  ynm_chisq       no
+# YNM Test based on Record Gaps                      ynm_rec_gap       no
+# LDM Record Count Test                            ldm_rec_count       no
+# LDM Sen-Inspired Sequential Test                ldm_sequential       no
+# LDM Trend Test                                       ldm_trend       no
+# Classical Serial Independence Test iid_serial_independence_all      iid
+# DTRW Increments Test                        dtrw_increment_all       no
 }

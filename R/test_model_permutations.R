@@ -9,19 +9,24 @@
 #' that test is recorded as the output of the permutation.
 #'
 #' @param X Numeric vector. The observed series.
+#' @param obs_type String. "all" or "records" depending on the series provided.
+#' @param record_times Numeric vector of the occurence times of records. (Default is NA).
+#' Forced in case "obs_type" = "records"
 #' @param alpha Numeric. Significance level for all tests (default = 0.05).
 #' @param lag Integer. Lag parameter for Box-Jenkins test (default = 10).
 #' @param warmup Integer. Warm-up parameter for YNM test (default = 2).
-#' @param K Integer. minimum number of observation in bin for YNM test (default is NULL)
-#' @param obs_type String. "all" if data provided is the whole series \eqn{X_t} or
-#' "records" if the underlying series is \eqn{R_n}. In this case, the parameter
-#' record_times must be provided.
-#' @param record_times Numeric vector of the occurence times of records. (Default is NA).
-#' Forced in case "obs_type" = "records"
-#' @param approximate Logical, if \code{TRUE} use the asymptotic normal approximation for DTRW \eqn{N_T}-test
-#'   (default = \code{FALSE} for the exact quantile test). Forced when obs_type = "records".
-#' @param one.sided Logical, if \code{TRUE} perform a one-sided test for DTRW \eqn{N_T}-test
-#'   (default = \code{FALSE} for two-sided). Forced when obs_type = "records".
+#' @param approximate Logical, if \code{TRUE} use the asymptotic normal approximation
+#'   (default = \code{FALSE} for the exact quantile test).
+#' @param one.sided Logical, if \code{TRUE} perform a one-sided test
+#'   (default = \code{FALSE} for two-sided).
+#' @param method Character, p-value combination method: one of
+#'   \code{"Bonf"}, \code{"Holm"}, \code{"Sidak"}, or \code{"Chisq"} (default = "Bonf").
+#' @param K Optional. Number of partitions in \link{test_ynm_chisq} test.
+#'    If given, force exactly K partitions using quantiles.
+#' @param gamma Numeric. Optional. Force if estimated_gamma = FALSE.
+#' @param record_times (Default = NA) record times in case obs_type = "records"
+#' @param min_rsq Numeric. The minimum R-square accepted for a good linear fit (Default = 0.8)
+#' @param iid_test_type Character string specifying the portmanteau statistic.
 #' @param verbose logical default is FALSE, summary is not printed
 #' @return A list containing:
 #'
