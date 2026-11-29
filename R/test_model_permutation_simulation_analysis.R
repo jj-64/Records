@@ -22,10 +22,18 @@
 #' "records" if the underlying series is \eqn{R_n}. In this case, the parameter
 #' record_times must be provided.
 #' Forced in case "obs_type" = "records"
-#' @param approximate Logical, if \code{TRUE} use the asymptotic normal approximation for DTRW \eqn{N_T}-test
+#' @param approximate Logical, if \code{TRUE} use the asymptotic normal approximation
 #'   (default = \code{FALSE} for the exact quantile test).
 #' @param one.sided Logical, if \code{TRUE} perform a one-sided test for DTRW \eqn{N_T}-test
 #'   (default = \code{FALSE} for two-sided).
+#' @param method Character, p-value combination method: one of
+#'   \code{"Bonf"}, \code{"Holm"}, \code{"Sidak"}, or \code{"Chisq"} (default = "Bonf").
+#' @param record_times Numeric vector of the occurence times of records. (Default is NA).
+#' @param gamma Numeric. Optional. Force if estimated_gamma = FALSE.
+#' @param min_rsq Numeric. The minimum R-square accepted for a good linear fit (Default = 0.8)
+#' @param iid_test_type Character string specifying the portmanteau statistic.
+#' @param verbose logical default is FALSE, summary is not printed
+#'
 #' @return A list containing:
 #' \describe{
 #'   \item{results_all}{Data frame of all simulation × permutation outcomes}
@@ -35,7 +43,7 @@
 #' }
 #' @examples
 #' \dontrun{
-#' simulation_permutation_analysis(n_sim = 1000, T_value = 50, generator = dtrw_series,
+#' simulation_test_permutation_analysis(n_sim = 1000, T_value = 50, generator = dtrw_series,
 #' series_args = list(dist="cauchy",location=0, scale=1),
 #' H0 = "dtrw",
 #' obs_type = "all")
@@ -54,7 +62,7 @@
 #' #   mean_stability median_stability mean_entropy
 #' # 1      0.9044998                1    0.1334375
 #' @export
-simulation_permutation_analysis <- function(
+simulation_test_permutation_analysis <- function(
     n_sim = 1000,
     T_value = 50,
     generator,
@@ -64,9 +72,14 @@ simulation_permutation_analysis <- function(
     alpha = 0.05,
     lag = 10,
     warmup = 2,
-    obs_type = "all",
+    obs_type = c("all", "records"),
     approximate = FALSE,
     one.sided = FALSE,
+    K = NULL,
+    gamma = NULL,
+    min_rsq = 0.8,
+    iid_test_type = "Ljung-Box",
+    method = "Holm",
     verbose = TRUE
 ) {
 
