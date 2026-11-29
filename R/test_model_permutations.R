@@ -27,11 +27,12 @@
 #'
 #' 1 - decision: A data frame with 24 rows:
 #' \describe{
-#'   \item{majority_decision}{The most winning test according to all permutations}
+#'   \item{majority_decision}{The name of the most winning test according to all permutations}
 #'   \item{stability}{The proportion for the most winning test among all permutations}
 #'   \item{entropy}{entropy}
-#'   \item{permutation_results}{dataframe of all permutaion results}
-#'   \item{summary}{dataframe of summay count for each test}
+#'   \item{permutation_results}{dataframe of all permutaion results including permutation name,
+#'   accepted test, acception order and accepted model}
+#'   \item{summary}{dataframe of summay count for each test and proportion}
 #' }
 #'
 #' 2-  summary: A Summary of accepted models across permutations
@@ -87,15 +88,19 @@
 #' # 1   iid    24          1
 test_model_permutations <- function(
     X,
+    obs_type = c("all", "records"),
+    record_times = NULL,
     alpha = 0.05,
     lag = 10,
     warmup = 2,
-    K = NULL,
-    verbose = TRUE,
-    obs_type = c("all", "records"),
-    record_times = NULL,
     approximate = FALSE,
-    one.sided = FALSE
+    one.sided = FALSE,
+    method = "Holm",
+    K = NULL,
+    gamma = NULL,
+    min_rsq = 0.8,
+    iid_test_type = "Ljung-Box",
+    verbose = TRUE
 ) {
   obs_type <- match.arg(obs_type)
 
@@ -113,20 +118,24 @@ test_model_permutations <- function(
       D = function()
         test_dtrw_increment(
           X,
-          alpha = alpha
+          alpha = alpha,
+          method = method
         )$decision,
 
       L = function()
         test_ldm_sequential(
-          X,
-          alpha = alpha
+          X = X,
+          alpha = alpha,
+          obs_type = obs_type,
+          record_times = record_times
         )$decision,
 
       C = function()
         test_iid_serial_independence(
-          X,
+          X = X,
           alpha = alpha,
-          lags = lag
+          lags = lag,
+          type = iid_test_type
         )$decision,
 
       Y = function()
@@ -144,7 +153,7 @@ test_model_permutations <- function(
 
       D = function()
         test_dtrw_rec_count(
-          X,
+          X = X,
           alpha = alpha,
           approximate = approximate,
           one.sided = one.sided
@@ -152,8 +161,10 @@ test_model_permutations <- function(
 
       L = function()
         test_ldm_sequential(
-          X,
-          alpha = alpha
+          X = X,
+          alpha = alpha,
+          obs_type = obs_type,
+          record_times = record_times
         )$decision,
 
       C = function()
@@ -164,7 +175,9 @@ test_model_permutations <- function(
 
       Y = function()
         test_ynm_rec_count(
-          X,
+          X = X,
+          gamma = gamma,
+          approximate = approximate,
           alpha = alpha
         )$decision
     )
