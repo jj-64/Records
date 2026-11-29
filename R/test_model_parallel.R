@@ -36,24 +36,34 @@
 #' }
 #' # > tests$summary
 #' # $final_decision
-#' # [1] 3
+#' # [1] "iid"
 #' #
 #' # $leading_model
-#' # [1] no
-#' # Levels: dtrw iid no ynm
+#' # [1] "iid"
 #' #
 #' # $agreement
-#' # [1] 0.7272727
+#' # [1] 0.666666
 #' #
 #' # $confidence
-#' # [1] 0.6363636
+#' # [1] 0.333333
 #' #
 #' # $model_scores
 #' # model count proportion
-#' # 3    no     8 0.72727273
-#' # 1  dtrw     1 0.09090909
-#' # 2   iid     1 0.09090909
-#' # 4   ynm     1 0.09090909
+#' # iid     2   0.66666666
+#' # dtrw    1   0.3333333
+#'
+#' # tests$decisions
+#' # test decision
+#' # Classical Record Count Test                      iid_rec_count      iid
+#' # DTRW Record Count Test                          dtrw_rec_count     dtrw
+#' # YNM Record Count Test                            ynm_rec_count       no
+#' # YNM Chi-sqaure Test                                  ynm_chisq       no
+#' # YNM Test based on Record Gaps                      ynm_rec_gap       no
+#' # LDM Record Count Test                            ldm_rec_count       no
+#' # LDM Sen-Inspired Sequential Test                ldm_sequential       no
+#' # LDM Trend Test                                       ldm_trend       no
+#' # Classical Serial Independence Test iid_serial_independence_all      iid
+#' # DTRW Increments Test                        dtrw_increment_all       no
 test_model_parallel <- function(
     X,
     obs_type = c("all", "records"),
@@ -211,53 +221,62 @@ test_model_parallel <- function(
   ## Model vote count
   ## ------------------------------------------------------
 
+  # valid_decisions <- decision_table$decision[
+  #   !is.na(decision_table$decision)
+  # ]
+
   valid_decisions <- decision_table$decision[
-    !is.na(decision_table$decision)
+    !is.na(decision_table$decision) &
+      decision_table$decision != "no"
   ]
 
-  model_scores <- as.data.frame(
-    table(valid_decisions)
-  )
+  if (length(valid_decisions) == 0) {
+    final_decision <- "UNCERTAIN"
+    agreement <- NA_real_
+    confidence <- NA_real_
 
-  names(model_scores) <- c(
-    "model",
-    "count"
-  )
-
-  model_scores$proportion <-
-    model_scores$count /
-    sum(model_scores$count)
-
-  model_scores <-
-    model_scores[
-      order(
-        model_scores$count,
-        decreasing = TRUE
-      ),
-    ]
-
-  ## ------------------------------------------------------
-  ## Final recommendation
-  ## ------------------------------------------------------
-
-  best_model <- model_scores$model[1]
-
-  agreement <-
-    model_scores$proportion[1]
-
-  confidence <-
-    agreement -
-    ifelse(
-      nrow(model_scores) > 1,
-      model_scores$proportion[2],
-      0
+    model_scores <- data.frame(
+      model = character(),
+      count = integer(),
+      proportion = numeric()
     )
+  } else {
 
-  final_decision <- ifelse(
-    agreement >= 0.60,
-    best_model,
-    "UNCERTAIN"
-  )
+    ## ------------------------------------------------------
+    ## Final recommendation
+    ## ------------------------------------------------------
+
+
+    model_scores <- as.data.frame(table(valid_decisions))
+    names(model_scores) <- c("model", "count")
+
+    model_scores$proportion <-
+      model_scores$count / sum(model_scores$count)
+
+    model_scores <-
+      model_scores[
+        order(model_scores$count, decreasing = TRUE),
+      ]
+
+    best_model <- as.character(model_scores$model[1])
+
+    agreement <- model_scores$proportion[1]
+
+    confidence <-
+      agreement -
+      ifelse(
+        nrow(model_scores) > 1,
+        model_scores$proportion[2],
+        0
+      )
+
+    final_decision <- ifelse(
+      agreement >= 0.60,
+      best_model,
+      "UNCERTAIN"
+    )
+  }
+
 
   ## ------------------------------------------------------
   ## Test summary
