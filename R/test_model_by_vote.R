@@ -32,7 +32,7 @@
 #' @export
 #' @examples
 #' \dontrun{
-#' tests = test_model_parallel(X=rnorm(50), obs_type = "all", alpha = 0.05)
+#' tests = test_model_by_vote(X=rnorm(50), obs_type = "all", alpha = 0.05)
 #' }
 #' # > tests$summary
 #' # $final_decision
@@ -64,7 +64,7 @@
 #' # LDM Trend Test                                       ldm_trend       no
 #' # Classical Serial Independence Test iid_serial_independence_all      iid
 #' # DTRW Increments Test                        dtrw_increment_all       no
-test_model_parallel <- function(
+test_model_by_vote <- function(
     X,
     obs_type = c("all", "records"),
     record_times = NULL,
