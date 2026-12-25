@@ -361,7 +361,7 @@ test_dtrw_increment = function(X,alpha=0.05, method="Bonf"){
 #     decision = dec
 #   ))
 # }
-### based on exact distribution of number of records --------
+#  based on exact distribution of number of records --------
 
 #' Test for Discrete-Time Random Walk (DTRW) Using Record Counts
 #'

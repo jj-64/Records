@@ -14,60 +14,170 @@ save_path ="inst/extdata/test_power_two_by_two/"
 # ______________________________________
 # Generic Simulation Function ----------
 # ______________________________________
+simulate_model <- function(param_values,          # vector of parameter values
+                           param_name,            # string: "gamma", "theta", "scale", ...
+                           T,                     # integer vector: length of the simulated series
+                           n_sim,                 # integer: number of simulations
+                           generator,             # function generating the series
+                           series_args = list(),  # generator args except param_name & n_arg
+                           test_fun,              # test function
+                           test_args = list(),    # extra args for test_fun
+                           n_arg = "T",           # "T" or "n"
+                           parallel = FALSE,      # FALSE = sequential, TRUE = PSOCK parallel
+                           workers = NULL,        # optional number of PSOCK workers
+                           seed = NULL,           # optional base seed for reproducibility
+                           source_files = NULL) { # project .R files to source on workers
 
-simulate_model <- function(param_values, ## vector of values of the parameter that we are simulating upon
-                           param_name, ## string: the parameter we are simulation upon "gamma", "theta", "scale"...
-                           T, ## integer: length of the simulated series
-                           n_sim,  ## integer: number of simulations
-                           generator, ## function:the function generating the series
-                           series_args=list(), ## arguments of the generator function other than "T" and the "param_name" we are simulating
-                           test_fun, ## function: test function
-                           test_args=list(),
-                           n_arg="T"){ # could be "T" or "n"
+  run_one_sim <- function(i, param_val, t_val, gen_fun, tst_fun, s_args, t_args, p_name, n_a) {
+    args <- s_args
+    args[[p_name]] <- param_val
+    args[[n_a]] <- t_val
 
-  results <- as.data.frame(matrix(0, nrow=length(param_values), ncol=length(T)+2))
-  results[,1] <- param_values
-  colnames(results) <- c(param_name, paste0("T_", T), "average")
+    x <- do.call(gen_fun, args)
 
-  for (k in seq_along(T)) {
-    for (j in seq_along(param_values)) {
-      dec <- rep(NA, n_sim)
-      for (i in 1:n_sim) {
-        # Build generator args
-        args <- series_args
-        args[[param_name]] <- param_values[j]
-        args[[n_arg]] <- T[k]   # could be "T" or "n"
+    # Preserve exact test_call contract for series-level tests like test_dtrw_rec_count
+    test_call <- c(list(X = x, T_val = length(x)), t_args)
+    do.call(tst_fun, test_call)$decision
+  }
 
-        x <- do.call(generator, args)
+  gen_fun <- if (is.character(generator)) get(generator, mode = "function") else generator
+  tst_fun <- if (is.character(test_fun)) get(test_fun, mode = "function") else test_fun
 
-        # Apply test function
-        test_call <- c(list(X=x), test_args)
-        dec[i] <- do.call(test_fun, test_call)$decision
-      }
-      valid <- na.omit(dec)
-      results[j, k+1] <- mean(valid=="no") * 100
+  cl <- NULL
+  if (isTRUE(parallel)) {
+    n_workers <- if (is.null(workers)) max(1L, parallel::detectCores(logical = TRUE) - 1L) else workers
+    cl <- parallel::makeCluster(n_workers)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+
+    if (!is.null(source_files) && length(source_files) > 0) {
+      parallel::clusterExport(cl, varlist = "source_files", envir = environment())
+      parallel::clusterEvalQ(cl, {
+        for (f in source_files) sys.source(f, envir = .GlobalEnv)
+        NULL
+      })
     }
   }
 
-  if(length(T) >1) {
-    results[,"average"] <- rowMeans(results[,2:(length(T)+1)])
-  } else {results[,"average"] <- results[,2]}
+  results <- as.data.frame(matrix(0, nrow = length(param_values), ncol = length(T) + 2))
+  results[, 1] <- param_values
+  colnames(results) <- c(param_name, paste0("T_", T), "average")
 
-  results = results %>% mutate(
-    se_average  =  sqrt(average * (100 - average) / n_sim),
+  for (k in seq_along(T)) {
+    t_val <- T[k]
 
-    average_LCL = pmax(
-      0,
-      average - 1.96 * se_average
-    ),
+    for (j in seq_along(param_values)) {
+      param_val <- param_values[j]
+      cell_seed <- if (!is.null(seed)) seed + (k - 1L) * length(param_values) + j else NULL
 
-    average_UCL= pmin(
-      100,
-      average + 1.96 * se_average
-    )
+      if (isTRUE(parallel)) {
+        if (!is.null(cell_seed)) {
+          parallel::clusterSetRNGStream(cl, iseed = cell_seed)
+        }
+        dec <- parallel::parSapply(
+          cl = cl,
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          param_val = param_val,
+          t_val = t_val,
+          gen_fun = gen_fun,
+          tst_fun = tst_fun,
+          s_args = series_args,
+          t_args = test_args,
+          p_name = param_name,
+          n_a = n_arg
+        )
+      } else {
+        if (!is.null(cell_seed)) set.seed(cell_seed)
+        dec <- vapply(
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          FUN.VALUE = character(1),
+          param_val = param_val,
+          t_val = t_val,
+          gen_fun = gen_fun,
+          tst_fun = tst_fun,
+          s_args = series_args,
+          t_args = test_args,
+          p_name = param_name,
+          n_a = n_arg
+        )
+      }
+
+      valid <- stats::na.omit(dec)
+      results[j, k + 1] <- mean(valid == "no") * 100
+    }
+  }
+
+  if (length(T) > 1) {
+    results[, "average"] <- rowMeans(results[, 2:(length(T) + 1), drop = FALSE])
+  } else {
+    results[, "average"] <- results[, 2]
+  }
+
+  results <- dplyr::mutate(
+    results,
+    se_average = sqrt(average * (100 - average) / n_sim),
+    average_LCL = pmax(0, average - 1.96 * se_average),
+    average_UCL = pmin(100, average + 1.96 * se_average)
   )
+
   return(results)
 }
+r_files <- list.files("R", pattern = "\\.[Rr]$", full.names = TRUE)
+
+# simulate_model <- function(param_values, ## vector of values of the parameter that we are simulating upon
+#                            param_name, ## string: the parameter we are simulation upon "gamma", "theta", "scale"...
+#                            T, ## integer: length of the simulated series
+#                            n_sim,  ## integer: number of simulations
+#                            generator, ## function:the function generating the series
+#                            series_args=list(), ## arguments of the generator function other than "T" and the "param_name" we are simulating
+#                            test_fun, ## function: test function
+#                            test_args=list(),
+#                            n_arg="T"){ # could be "T" or "n"
+#
+#   results <- as.data.frame(matrix(0, nrow=length(param_values), ncol=length(T)+2))
+#   results[,1] <- param_values
+#   colnames(results) <- c(param_name, paste0("T_", T), "average")
+#
+#   for (k in seq_along(T)) {
+#     for (j in seq_along(param_values)) {
+#       dec <- rep(NA, n_sim)
+#       for (i in 1:n_sim) {
+#         # Build generator args
+#         args <- series_args
+#         args[[param_name]] <- param_values[j]
+#         args[[n_arg]] <- T[k]   # could be "T" or "n"
+#
+#         x <- do.call(generator, args)
+#
+#         # Apply test function
+#         test_call <- c(list(X=x), test_args)
+#         dec[i] <- do.call(test_fun, test_call)$decision
+#       }
+#       valid <- na.omit(dec)
+#       results[j, k+1] <- mean(valid=="no") * 100
+#     }
+#   }
+#
+#   if(length(T) >1) {
+#     results[,"average"] <- rowMeans(results[,2:(length(T)+1)])
+#   } else {results[,"average"] <- results[,2]}
+#
+#   results = results %>% mutate(
+#     se_average  =  sqrt(average * (100 - average) / n_sim),
+#
+#     average_LCL = pmax(
+#       0,
+#       average - 1.96 * se_average
+#     ),
+#
+#     average_UCL= pmin(
+#       100,
+#       average + 1.96 * se_average
+#     )
+#   )
+#   return(results)
+# }
 
 # ______________________________________
 # Plotting Function ------------
@@ -534,23 +644,27 @@ save_results_with_plot <- function(
 # Run H0: DTRW vs H1: Yang ------------
 # ______________________________________
 gamma <- seq(1.2, 2, by=0.1)
-m_d_y <- simulate_model(param_values = gamma,
-                        T = T,
-                        n_sim = n_sim,
-                        generator = ynm_series,
-                        param_name = "gamma", # varying param
-                        n_arg = "T",             # custom generator expects T=
-                        test_fun = test_dtrw_rec_count,#Test_iid_NT,
-                        series_args = list(dist = "frechet", shape=1, scale=1),
-                        test_args = list(alpha = alpha, one.sided = TRUE)
+m_d_y <- simulate_model(
+  param_values = gamma,
+  T = T,
+  n_sim = n_sim,
+  generator = ynm_series,
+  param_name = "gamma",
+  n_arg = "T",
+  test_fun = test_dtrw_rec_count,
+  series_args = list(dist = "frechet", shape = 3, scale = 1), # shape = 1 gives infinite mean
+  test_args = list(alpha = alpha, one.sided = TRUE),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
-
 p = plot_results(m_d_y, param_name="gamma", title="dtrw_vs_ynm_frechet", xlab_name = "γ")
 p
 if(save == TRUE) {
   #save_results(m_d_y, paste0(save_path,"/test_dtrw_rec_count.xlsx"), "ynm_gumbel_0_1")
   save_results_with_plot( m_d_y, file = paste0(save_path,"/test_dtrw_rec_count_plot.xlsx"),
-                          sheet = "ynm_frechet_1_1",
+                          sheet = "ynm_frechet_3_1",
                           p = p,
                           figure_width = 7,
                           figure_height = 5,
@@ -561,7 +675,7 @@ if(save == TRUE) {
 # ______________________________________
 # Run H0: DTRW vs H1: ldm ---------------
 # ______________________________________
-theta_vals <- seq(0.02, 0.3, by=0.05)
+theta_vals <- seq(0.03, 0.1, by=0.01)
 m_d_L <- simulate_model(
   param_values = theta_vals,
   T = T,
@@ -570,7 +684,11 @@ m_d_L <- simulate_model(
   param_name = "theta",
   n_arg = "T",
   test_fun = test_dtrw_rec_count,
-  series_args = list(dist="unif",min=0, max=1)
+  series_args = list(dist="unif",min=0, max=1),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
 p = plot_results(m_d_L, param_name="theta",  title = "DTRW vs ldm - Uniform", xlab_name = "Θ")
 p
@@ -596,7 +714,11 @@ m_d_c <- simulate_model(
   param_name = "sd",  ## sd for norm, scale for cauchy
   n_arg = "n",
   test_fun = test_dtrw_rec_count,,
-  series_args = list(mean=0)
+  series_args = list(mean=0),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
 
 p= plot_results(m_d_c, param_name="sd", title="DTRW vs Classical - Normal", xlab_name = "σ")
@@ -624,7 +746,11 @@ m_d_d <- simulate_model(
   n_arg = "T",
   test_fun = test_dtrw_rec_count,#Test_iid_NT,
   series_args = list(dist = "norm", mean=0),
-  test_args = list(alpha = 0.05)
+  test_args = list(alpha = 0.05),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
 p = plot_results(m_d_d, param_name="sd", title="DTRW Detection Rate", xlab_name = "σ", ymax=20)
 p

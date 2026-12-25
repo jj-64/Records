@@ -74,6 +74,14 @@ Forced in case "obs_type" = "records"}
 
 \item{verbose}{logical default is FALSE, summary is not printed}
 
+\item{parallel}{logical default is FALSE, if to perform parallel sessions}
+
+\item{n_cores}{numerical default is NULL, number of cores to be used in case parallel=TRUE}
+
+\item{seed}{numerical, default is NULL, number of seed to be used in case parallel = TRUE}
+
+\item{keep_permutations}{Logical, default is TRUE. whether to keep all permutations.}
+
 \item{print}{logical default is FALSE, summary is not printed}
 
 \item{record_times}{Numeric vector of the occurence times of records. (Default is NA).}

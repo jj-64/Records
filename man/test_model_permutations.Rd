@@ -60,6 +60,8 @@ If given, force exactly K partitions using quantiles.}
 \item{iid_test_type}{Character string specifying the portmanteau statistic.}
 
 \item{verbose}{logical default is FALSE, summary is not printed}
+
+\item{collect_errors}{logical(default = TRUE) to show errors if any}
 }
 \value{
 A list containing:
