@@ -8,14 +8,14 @@
 \usage{
 test_ldm_sequential(
   X,
-  record_times = NA,
+  record_times = NULL,
   alpha = 0.05,
   obs_type = c("records", "all")
 )
 
 test_ldm_sequential_linearity_stage1(
   X,
-  record_times = NA,
+  record_times = NULL,
   alpha = 0.05,
   pooled = FALSE,
   obs_type = c("records", "all")

@@ -8,8 +8,10 @@ test_model_permutations(
   X,
   obs_type = c("all", "records"),
   record_times = NULL,
+  T_value = length(X),
   alpha = 0.05,
   lag = 10,
+  H0 = NULL,
   warmup = 2,
   approximate = FALSE,
   one.sided = FALSE,
@@ -18,7 +20,8 @@ test_model_permutations(
   gamma = NULL,
   min_rsq = 0.8,
   iid_test_type = "Ljung-Box",
-  verbose = TRUE
+  verbose = TRUE,
+  collect_errors = TRUE
 )
 }
 \arguments{
@@ -28,9 +31,13 @@ test_model_permutations(
 
 \item{record_times}{(Default = NA) record times in case obs_type = "records"}
 
+\item{T_value}{integer. Original series length, important for YNM test basd on record values when obs_type = "records"}
+
 \item{alpha}{Numeric. Significance level for all tests (default = 0.05).}
 
 \item{lag}{Integer. Lag parameter for Box-Jenkins test (default = 10).}
+
+\item{H0}{Character. Null hypothesis. Optional in case of tied models.}
 
 \item{warmup}{Integer. Warm-up parameter for YNM test (default = 2).}
 

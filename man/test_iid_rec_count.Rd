@@ -4,13 +4,15 @@
 \alias{test_iid_rec_count}
 \title{Arnold's Classical i.i.d. Test Based on Record Counts}
 \usage{
-test_iid_rec_count(X, alpha = 0.05)
+test_iid_rec_count(X, alpha = 0.05, T_value = NULL)
 }
 \arguments{
 \item{X}{Numeric vector of observations.}
 
 \item{alpha}{Significance level.
 Default is \code{0.05}.}
+
+\item{T_value}{integer. Original series length. (Optional)}
 }
 \value{
 A list containing:
@@ -101,6 +103,8 @@ The decision rule:
 set.seed(123)
 x <- rnorm(100)
 test_iid_rec_count(x)
+# equivalant to
+test_iid_rec_count(rec_values(x), T_value = 100)
 
 # $rec_count
 # [1] 7

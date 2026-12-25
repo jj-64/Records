@@ -10,7 +10,10 @@ estimate_ynm_mle_indicator(
   approximate = FALSE,
   min = 1,
   max = 5,
-  step = 0.001
+  step = 0.001,
+  obs_type = c("all", "records"),
+  record_times = NULL,
+  T = NULL
 )
 }
 \arguments{

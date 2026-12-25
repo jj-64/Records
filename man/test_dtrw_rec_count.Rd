@@ -4,10 +4,18 @@
 \alias{test_dtrw_rec_count}
 \title{Test for Discrete-Time Random Walk (DTRW) Using Record Counts}
 \usage{
-test_dtrw_rec_count(X, alpha = 0.05, approximate = FALSE, one.sided = FALSE)
+test_dtrw_rec_count(
+  X,
+  T_value = NULL,
+  alpha = 0.05,
+  approximate = FALSE,
+  one.sided = FALSE
+)
 }
 \arguments{
 \item{X}{Numeric vector representing the observed series.}
+
+\item{T_value}{integer. Original series length. Optional. Takes the number of values in supplied series X if not supplied.}
 
 \item{alpha}{Numeric, significance level (default = 0.05).}
 
@@ -26,6 +34,10 @@ A list containing:
 
 \item{rec_count}{
 Observed number of records.
+}
+
+\item{T_value}{
+Series Length used
 }
 
 \item{stat}{
@@ -141,7 +153,8 @@ test_dtrw_rec_count(X, alpha = 0.05, approximate = FALSE)
 
 # Asymptotic normal approximation
 test_dtrw_rec_count(X, alpha = 0.05, approximate = TRUE)
-
+#Equivalent to
+test_dtrw_rec_count(rec_values(X), T_value = 100 , alpha = 0.05, approximate = TRUE)
 }
 \references{
 Majumdar, S. N. and Ziff, R. M. (2008).
