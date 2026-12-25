@@ -33,6 +33,11 @@
 #' @param min_rsq Numeric. The minimum R-square accepted for a good linear fit (Default = 0.8)
 #' @param iid_test_type Character string specifying the portmanteau statistic.
 #' @param verbose logical default is FALSE, summary is not printed
+#' @param parallel logical default is FALSE, if to perform parallel sessions
+#' @param n_cores numerical default is NULL, number of cores to be used in case parallel=TRUE
+#' @param seed numerical, default is NULL, number of seed to be used in case parallel = TRUE
+#' @param keep_permutations Logical, default is TRUE. whether to keep all permutations.
+#'
 #'
 #' @return A list containing:
 #' \describe{
