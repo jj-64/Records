@@ -4,10 +4,24 @@
 \alias{test_ynm_rec_count}
 \title{Record-Count Test for the YNM Model}
 \usage{
-test_ynm_rec_count(X, gamma = NULL, alpha = 0.05, approximate = FALSE)
+test_ynm_rec_count(
+  X,
+  obs_type = c("all", "records"),
+  record_times = NULL,
+  T_value,
+  gamma = NULL,
+  alpha = 0.05,
+  approximate = FALSE
+)
 }
 \arguments{
 \item{X}{A numeric vector (time series).}
+
+\item{obs_type}{String. "all" or "records" depending on the series provided.}
+
+\item{record_times}{(Default = NA) record times in case obs_type = "records"}
+
+\item{T_value}{integer, Original series length.}
 
 \item{gamma}{Optional. The power parameter of the YNM-Nevzorov Model. If not provided, it will be estimated.}
 
@@ -73,14 +87,19 @@ The quantiles (theoretical) of the record distribution are obtained from the cum
 \deqn{F(m) = \sum_{i=1}^{m} P(N_T = i)} as in \code{\link{rec_count_dist_ynm}}
 }
 \examples{
+\dontrun{
 set.seed(123)
 
 x <- ldm_series(T=50, theta=0.5, dist="gumbel", location=0, scale=1)
 
-test_ynm_rec_count(x)
+test_ynm_rec_count(x, obs_type = "all", T_value = 50)
 
 # $rec_count
 # [1] 22
+
+#$approximate
+#[1] FALSE
+
 #  $gamma_hat
 #  [1] 1.75
 #  $gamma_variance
@@ -98,25 +117,28 @@ test_ynm_rec_count(x)
 #  [1] "ynm"
 
 y= VGAM::rgumbel(50,0,1)
-test_ynm_rec_count(y)
+test_ynm_rec_count(X= rec_values(y), record_times = rec_times(y), obs_type = "records", T_value = 50)
 
 # $rec_count
-#  [1] 5
+#  [1] 4
+
+# $approximate
+# [1] FALSE
 
 #  $gamma_hat
-#  [1] 1.03
+#  [1] 1.034625
 
 #  $gamma_variance
-#  [1] 0.003182544
+#  [1] 0.003207244
 
 #  $gamma_source
 #  [1] "estimated"
 
 #  $z_gamma
-#  [1] 0.5317825
+#  [1] 0.61139
 
 #  $p_value_gamma
-#  [1] 0.5948766
+#  [1] 0.5409414
 
 #  $critical_bounds
 #  lower_bound upper_bound
@@ -124,4 +146,5 @@ test_ynm_rec_count(y)
 
 #  $decision
 #  [1] "no"
+}
 }
