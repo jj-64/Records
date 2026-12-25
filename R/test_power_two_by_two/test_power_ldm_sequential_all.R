@@ -6,7 +6,7 @@ devtools::load_all(".")
 # install_github("jj-64/Records")
 # library(Records)
 
-n_sim <- 1000
+n_sim <- 5000
 T_value <- seq(40, 100, by = 10)
 alpha = 0.05
 save = TRUE
@@ -744,6 +744,33 @@ if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
   save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_sequential_plot_all.xlsx"),
                           sheet = "ynm_norm_0_1",
+                          p = p,
+                          figure_width = 7,
+                          figure_height = 5,
+                          dpi = 600
+  )
+}
+
+m_L_y <- simulate_model(
+  param_values = gamma,
+  T = T_value,
+  n_sim = n_sim,
+  generator = ynm_series,
+  param_name = "gamma",
+  n_arg = "T",
+  test_fun = test_ldm_sequential,
+  series_args = list(dist = "frechet", shape = 3, scale = 1),
+  test_args = list(obs_type = "all"),
+  parallel = TRUE,
+  workers = 4,
+  pkg_path = "."
+)
+p = plot_results(m_L_y, "gamma", "ldm vs ynm - Frechet", xlab_name="Gamma (γ)", ymax=100)
+p
+if(save == TRUE) {
+  #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
+  save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_sequential_plot_all.xlsx"),
+                          sheet = "ynm_frechet_3_1",
                           p = p,
                           figure_width = 7,
                           figure_height = 5,
