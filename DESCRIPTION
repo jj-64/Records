@@ -14,7 +14,6 @@ LazyData: true
 LazyDataCompression: xz
 Roxygen: list(markdown = TRUE)
 Depends: R (>= 3.6)
-RoxygenNote: 7.3.3
 Imports:
     stats,
     utils,
@@ -47,4 +46,4 @@ Suggests:
     rmarkdown,
     devtools
 VignetteBuilder: knitr
-
+Config/roxygen2/version: 8.1.2
