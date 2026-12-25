@@ -80,191 +80,561 @@ simulation_test_permutation_analysis <- function(
     min_rsq = 0.8,
     iid_test_type = "Ljung-Box",
     method = "Holm",
-    verbose = TRUE
+    verbose = TRUE,
+    parallel = FALSE,
+    n_cores = NULL,
+    seed = NULL,
+    keep_permutations = TRUE
 ) {
 
+  # ============================================================
+  # 1. Input validation
+  # ============================================================
+
   H0 <- match.arg(H0)
+  obs_type <- match.arg(obs_type)
+
+  if (!is.numeric(n_sim) ||
+      length(n_sim) != 1L ||
+      !is.finite(n_sim) ||
+      n_sim < 1 ||
+      n_sim != floor(n_sim)) {
+    stop("n_sim must be a positive integer.")
+  }
+
+  n_sim <- as.integer(n_sim)
+
+  if (!is.function(generator)) {
+    stop("generator must be a function.")
+  }
+
+  if (!is.list(series_args)) {
+    stop("series_args must be a list.")
+  }
 
   args <- series_args
   args[[n_arg]] <- T_value
 
-  all_perm_results <- list()
+  # ============================================================
+  # 2. Capture functions and configuration
+  # ============================================================
+
+  test_fun <- test_model_permutations
+  rec_fun <- rec_times
+
+  config <- list(
+    H0 = H0,
+    obs_type = obs_type,
+    alpha = alpha,
+    lag = lag,
+    warmup = warmup,
+    approximate = approximate,
+    one.sided = one.sided,
+    K = K,
+    gamma = gamma,
+    min_rsq = min_rsq,
+    iid_test_type = iid_test_type,
+    method = method,
+    keep_permutations = keep_permutations
+  )
+
+  # ============================================================
+  # 3. Restore caller RNG state on exit
+  # ============================================================
+
+  old_rng <- RNGkind()
+  has_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  if (has_seed) {
+    old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv), add = TRUE)
+  }
+  on.exit(
+    RNGkind(kind = old_rng[1L], normal.kind = old_rng[2L], sample.kind = old_rng[3L]),
+    add = TRUE
+  )
+
+  # ============================================================
+  # 4. Single simulation worker
+  # ============================================================
+
+  run_one <- function(i, generator, args, test_fun, rec_fun, config) {
+    X <- do.call(generator, args)
+    record_times <- rec_fun(X)
+
+    # In run_one(), wrap test_fun() temporarily:
+    result <- tryCatch(
+      test_fun(
+        X = X,
+        record_times = record_times,
+        obs_type = config$obs_type,
+        T_value = length(X),
+        alpha = config$alpha,
+        H0 = config$H0,
+        lag = config$lag,
+        warmup = config$warmup,
+        approximate = config$approximate,
+        one.sided = config$one.sided,
+        K = config$K,
+        gamma = config$gamma,
+        min_rsq = config$min_rsq,
+        iid_test_type = config$iid_test_type,
+        method = config$method,
+        verbose = FALSE,
+        collect_errors = FALSE
+
+      ),
+      error = function(e) stop(sprintf("[sim %d] %s", i, conditionMessage(e)), call. = FALSE)
+    )
+
+    decision <- as.character(result$majority_decision)
+
+    perm <- if (config$keep_permutations && !is.null(result$permutation_results)) {
+      df <- result$permutation_results
+      df$sim_id <- i
+      df
+    } else {
+      NULL
+    }
+
+    list(
+      sim_id = i,
+      majority_decision = decision,
+      stability = as.numeric(result$stability),
+      entropy = as.numeric(result$entropy),
+      correct = !is.na(decision) && decision == config$H0,
+      permutations = perm,
+      ties = result$ties,
+      tied_models = result$tied_models,
+      other_tied_models = result$other_tied_models
+
+    )
+  }
+
+  # ============================================================
+  # 5. Execute simulations
+  # ============================================================
+
+  if (parallel) {
+    if (is.null(n_cores)) {
+      detected <- parallel::detectCores(logical = FALSE)
+      if (is.na(detected)) detected <- 2L
+      n_cores <- max(1L, detected - 1L)
+    }
+    n_cores <- max(1L, min(as.integer(n_cores), n_sim))
+
+    if (verbose) {
+      message("Running ", n_sim, " simulations using ", n_cores, " cores.")
+    }
+
+
+    pkg_dir <- normalizePath(".", mustWork = TRUE)
+
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+
+    parallel::clusterCall(cl, function(path) {
+      suppressPackageStartupMessages(pkgload::load_all(path, quiet = TRUE))
+    }, path = pkg_dir)
+
+    # Assign independent, reproducible L'Ecuyer-CMRG streams per worker
+    if (!is.null(seed)) {
+      parallel::clusterSetRNGStream(cl, iseed = as.integer(seed))
+    }
+
+    # If your package/helpers need attached namespaces on workers, do it here:
+    # parallel::clusterCall(cl, function() {
+    #   suppressPackageStartupMessages(library(YOUR_PACKAGE_NAME))
+    # })
+
+    results <- parallel::parLapply(
+      cl,
+      seq_len(n_sim),
+      fun = run_one,
+      generator = generator,
+      args = args,
+      test_fun = test_fun,
+      rec_fun = rec_fun,
+      config = config
+    )
+  } else {
+    RNGkind(kind = "L'Ecuyer-CMRG", normal.kind = "Inversion", sample.kind = "Rejection")
+    if (!is.null(seed)) {
+      set.seed(as.integer(seed))
+    }
+
+    results <- vector("list", n_sim)
+    if (verbose) {
+      pb <- txtProgressBar(min = 0, max = n_sim, style = 3)
+    }
+
+    for (i in seq_len(n_sim)) {
+      results[[i]] <- run_one(
+        i = i,
+        generator = generator,
+        args = args,
+        test_fun = test_fun,
+        rec_fun = rec_fun,
+        config = config
+      )
+      if (verbose) setTxtProgressBar(pb, i)
+    }
+
+    if (verbose) close(pb)
+  }
+
+  # ============================================================
+  # 6. Simulation summary
+  # ============================================================
 
   simulation_summary <- data.frame(
+
     sim_id = seq_len(n_sim),
-    majority_decision = NA_character_,
-    stability = NA_real_,
-    #confidence = NA_real_,
-    entropy = NA_real_,
-    correct = NA,
+
+    majority_decision = vapply(
+      results,
+      function(x) x$majority_decision,
+      character(1)
+    ),
+
+    stability = vapply(
+      results,
+      function(x) x$stability,
+      numeric(1)
+    ),
+
+    entropy = vapply(
+      results,
+      function(x) x$entropy,
+      numeric(1)
+    ),
+
+    correct = vapply(
+      results,
+      function(x) x$correct,
+      logical(1)
+    ),
+
     stringsAsFactors = FALSE
   )
 
-  pb <- txtProgressBar(
-    min = 0,
-    max = n_sim,
-    style = 3
-  )
+  # ============================================================
+  # 7. Global performance
+  # ============================================================
 
-  for(i in seq_len(n_sim)) {
-
-    X <- do.call(generator, args)
-
-    result <- test_model_permutations(
-      X = X,
-      alpha = alpha,
-      lag = lag,
-      warmup = warmup,
-      approximate = approximate,
-      one.sided = one.sided,
-      obs_type = obs_type,
-      verbose = FALSE
-    )
-
-    sim_res <- result$permutation_results
-
-    sim_res$sim_id <- i
-
-    all_perm_results[[i]] <- sim_res
-
-    simulation_summary$majority_decision[i] <-
-      as.character(result$majority_decision)
-
-    simulation_summary$stability[i] <-
-      result$stability
-
-    simulation_summary$entropy[i] <-
-      result$entropy
-
-    simulation_summary$correct[i] <-
-      result$majority_decision == H0
-
-    setTxtProgressBar(pb, i)
-
-  }
-
-  close(pb)
-
-  all_perm_results <-
-    dplyr::bind_rows(all_perm_results)
-
-  ## --------------------------
-  ## GLOBAL PERFORMANCE
-  ## --------------------------
-
-  model_frequency <-
-    simulation_summary |>
+  model_frequency <- simulation_summary |>
     dplyr::count(
       majority_decision,
       name = "count"
-    )
-
-  model_frequency$proportion <-
-    model_frequency$count / n_sim
-
-  overall_accuracy <-
-    mean(
-      simulation_summary$correct,
-      na.rm = TRUE
-    )
-
-  ## --------------------------
-  ## CONFUSION MATRIX
-  ## --------------------------
-
-  confusion_matrix <-
-    table(
-      Truth = rep(H0, n_sim),
-      Predicted =
-        simulation_summary$majority_decision
-    )
-
-  ## --------------------------
-  ## PERMUTATION STABILITY
-  ## --------------------------
-
-  permutation_stability <-
-    all_perm_results |>
-    dplyr::count(
-      permutation,
-      model
     ) |>
-    tidyr::pivot_wider(
-      names_from = model,
-      values_from = n,
-      values_fill = 0
+    dplyr::mutate(
+      proportion = count / n_sim
     )
 
-  ## --------------------------
-  ## STABILITY METRICS
-  ## --------------------------
+  overall_accuracy <- mean(
+    simulation_summary$correct,
+    na.rm = TRUE
+  )
+
+  # ============================================================
+  # 8. Confusion matrix
+  # ============================================================
+
+  confusion_matrix <- table(
+    Truth = rep(H0, n_sim),
+    Predicted = simulation_summary$majority_decision
+  )
+
+  # ============================================================
+  # 9. Permutation results
+  # ============================================================
+
+  if (keep_permutations) {
+
+    all_perm_results <- dplyr::bind_rows(
+      lapply(
+        results,
+        `[[`,
+        "permutations"
+      )
+    )
+
+    permutation_stability <- all_perm_results |>
+      dplyr::count(
+        permutation,
+        model
+      ) |>
+      tidyr::pivot_wider(
+        names_from = model,
+        values_from = n,
+        values_fill = 0
+      )
+
+  } else {
+
+    all_perm_results <- NULL
+    permutation_stability <- NULL
+
+  }
+
+  # ============================================================
+  # 10. Stability metrics
+  # ============================================================
 
   stability_summary <- data.frame(
 
-    mean_stability =
-      mean(
-        simulation_summary$stability,
-        na.rm = TRUE
-      ),
+    mean_stability = mean(
+      simulation_summary$stability,
+      na.rm = TRUE
+    ),
 
-    median_stability =
-      median(
-        simulation_summary$stability,
-        na.rm = TRUE
-      ),
+    median_stability = median(
+      simulation_summary$stability,
+      na.rm = TRUE
+    ),
 
-    # mean_confidence =
-    #   mean(
-    #     simulation_summary$confidence,
-    #     na.rm = TRUE
-    #   ),
-
-    mean_entropy =
-      mean(
-        simulation_summary$entropy,
-        na.rm = TRUE
-      )
+    mean_entropy = mean(
+      simulation_summary$entropy,
+      na.rm = TRUE
+    )
   )
 
-  if(verbose) {
+  # ============================================================
+  # 11. Display results
+  # ============================================================
+
+  if (verbose) {
 
     cat("\n===== Overall Accuracy =====\n")
-    print(round(overall_accuracy,4))
+    print(round(overall_accuracy, 4))
 
     cat("\n===== Model Frequencies =====\n")
     print(model_frequency)
 
     cat("\n===== Stability Summary =====\n")
     print(stability_summary)
-
   }
 
-  list(
+  # ============================================================
+  # 12. Return results
+  # ============================================================
 
+  return(list(
     truth = H0,
-
-    overall_accuracy =
-      overall_accuracy,
-
-    model_frequency =
-      model_frequency,
-
-    stability_summary =
-      stability_summary,
-
-    confusion_matrix =
-      confusion_matrix,
-
-    simulation_summary =
-      simulation_summary,
-
-    permutation_stability =
-      permutation_stability,
-
-    permutation_results =
-      all_perm_results
-  )
+    overall_accuracy = overall_accuracy,
+    model_frequency = model_frequency,
+    stability_summary = stability_summary,
+    confusion_matrix = confusion_matrix,
+    simulation_summary = simulation_summary,
+    permutation_stability = permutation_stability,
+    permutation_results = all_perm_results
+  ))
 }
+# simulation_test_permutation_analysis <- function(
+#     n_sim = 1000,
+#     T_value = 50,
+#     generator,
+#     series_args = list(),
+#     n_arg = "T",
+#     H0 = c("dtrw", "ldm", "iid", "ynm"),
+#     alpha = 0.05,
+#     lag = 10,
+#     warmup = 2,
+#     obs_type = c("all", "records"),
+#     approximate = FALSE,
+#     one.sided = FALSE,
+#     K = NULL,
+#     gamma = NULL,
+#     min_rsq = 0.8,
+#     iid_test_type = "Ljung-Box",
+#     method = "Holm",
+#     verbose = TRUE
+# ) {
+#
+#   H0 <- match.arg(H0)
+#   obs_type <- match.arg(obs_type)
+#
+#   args <- series_args
+#   args[[n_arg]] <- T_value
+#
+#   all_perm_results <- list()
+#
+#   simulation_summary <- data.frame(
+#     sim_id = seq_len(n_sim),
+#     majority_decision = NA_character_,
+#     stability = NA_real_,
+#     #confidence = NA_real_,
+#     entropy = NA_real_,
+#     correct = NA,
+#     stringsAsFactors = FALSE
+#   )
+#
+#   pb <- txtProgressBar(
+#     min = 0,
+#     max = n_sim,
+#     style = 3
+#   )
+#
+#   for(i in seq_len(n_sim)) {
+#
+#     X <- do.call(generator, args)
+#
+    # result <- test_model_permutations(
+    #   X = X,
+    #   record_times = rec_times(X),
+    #   obs_type = obs_type,
+    #   T_value = length(X),
+    #   alpha = alpha,
+    #   lag = lag,
+    #   warmup = warmup,
+    #   approximate = approximate,
+    #   one.sided = one.sided,
+    #   verbose = FALSE
+    # )
+#
+#     sim_res <- result$permutation_results
+#
+#     sim_res$sim_id <- i
+#
+#     all_perm_results[[i]] <- sim_res
+#
+#     simulation_summary$majority_decision[i] <-
+#       as.character(result$majority_decision)
+#
+#     simulation_summary$stability[i] <-
+#       result$stability
+#
+#     simulation_summary$entropy[i] <-
+#       result$entropy
+#
+#     simulation_summary$correct[i] <-
+#       result$majority_decision == H0
+#
+#     setTxtProgressBar(pb, i)
+#
+#   }
+#
+#   close(pb)
+#
+#   all_perm_results <-
+#     dplyr::bind_rows(all_perm_results)
+#
+#   ## --------------------------
+#   ## GLOBAL PERFORMANCE
+#   ## --------------------------
+#
+#   model_frequency <-
+#     simulation_summary |>
+#     dplyr::count(
+#       majority_decision,
+#       name = "count"
+#     )
+#
+#   model_frequency$proportion <-
+#     model_frequency$count / n_sim
+#
+#   overall_accuracy <-
+#     mean(
+#       simulation_summary$correct,
+#       na.rm = TRUE
+#     )
+#
+#   ## --------------------------
+#   ## CONFUSION MATRIX
+#   ## --------------------------
+#
+#   confusion_matrix <-
+#     table(
+#       Truth = rep(H0, n_sim),
+#       Predicted =
+#         simulation_summary$majority_decision
+#     )
+#
+#   ## --------------------------
+#   ## PERMUTATION STABILITY
+#   ## --------------------------
+#
+#   permutation_stability <-
+#     all_perm_results |>
+#     dplyr::count(
+#       permutation,
+#       model
+#     ) |>
+#     tidyr::pivot_wider(
+#       names_from = model,
+#       values_from = n,
+#       values_fill = 0
+#     )
+#
+#   ## --------------------------
+#   ## STABILITY METRICS
+#   ## --------------------------
+#
+#   stability_summary <- data.frame(
+#
+#     mean_stability =
+#       mean(
+#         simulation_summary$stability,
+#         na.rm = TRUE
+#       ),
+#
+#     median_stability =
+#       median(
+#         simulation_summary$stability,
+#         na.rm = TRUE
+#       ),
+#
+#     # mean_confidence =
+#     #   mean(
+#     #     simulation_summary$confidence,
+#     #     na.rm = TRUE
+#     #   ),
+#
+#     mean_entropy =
+#       mean(
+#         simulation_summary$entropy,
+#         na.rm = TRUE
+#       )
+#   )
+#
+#   if(verbose) {
+#
+#     cat("\n===== Overall Accuracy =====\n")
+#     print(round(overall_accuracy,4))
+#
+#     cat("\n===== Model Frequencies =====\n")
+#     print(model_frequency)
+#
+#     cat("\n===== Stability Summary =====\n")
+#     print(stability_summary)
+#
+#   }
+#
+#   list(
+#
+#     truth = H0,
+#
+#     overall_accuracy =
+#       overall_accuracy,
+#
+#     model_frequency =
+#       model_frequency,
+#
+#     stability_summary =
+#       stability_summary,
+#
+#     confusion_matrix =
+#       confusion_matrix,
+#
+#     simulation_summary =
+#       simulation_summary,
+#
+#     permutation_stability =
+#       permutation_stability,
+#
+#     permutation_results =
+#       all_perm_results
+#   )
+# }
 
 ## Older Version -----------
 #
