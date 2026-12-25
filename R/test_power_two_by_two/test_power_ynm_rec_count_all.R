@@ -36,7 +36,7 @@ simulate_model <- function(param_values,
     x <- do.call(gen_fun, args)
 
     test_call <- c(
-      list(X = rec_values(x), rec_times(x), T_value = length(x)),
+      list(X = x, T_value = length(x)),
       t_args
     )
     do.call(tst_fun, test_call)$decision
@@ -667,7 +667,7 @@ m_y_L <- simulate_model(
   n_arg = "T",
   test_fun = test_ynm_rec_count,
   series_args = list(dist = "frechet", shape = 3, scale = 1),
-  test_args = list(alpha = alpha, approximate = FALSE, gamma = NULL, obs_type = "records"),
+  test_args = list(alpha = alpha, approximate = FALSE, gamma = NULL, obs_type = "all"),
   parallel = TRUE,
   workers = 4,
   seed = 123,
@@ -676,7 +676,7 @@ m_y_L <- simulate_model(
 p = plot_results(m_y_L, "theta", "ynm vs ldm - Frechet", xlab_name=" Theta (Θ)", ymax=100)
 p
 if(save == TRUE) {
-  save_results_with_plot( m_y_L, file = paste0(save_path,"/test_ynm_rec_count_plot.xlsx"),
+  save_results_with_plot( m_y_L, file = paste0(save_path,"/test_ynm_rec_count_plot_all.xlsx"),
                           sheet = "ldm_frechet_3_1",
                           p = p,
                           figure_width = 7,
@@ -707,7 +707,7 @@ p = plot_results(m_y_c, "sd", title="ynm vs Classical", xlab_name="scale paramet
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_y_c, file = paste0(save_path,"/test_ynm_rec_count_plot.xlsx"),
+  save_results_with_plot( m_y_c, file = paste0(save_path,"/test_ynm_rec_count_plot_all.xlsx"),
                           sheet = "iid_norm_0",
                           p = p,
                           figure_width = 7,
@@ -738,7 +738,7 @@ p = plot_results(m_y_R, "scale", title= "ynm vs dtrw - Cauchy", xlab_name="Scale
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_y_R, file = paste0(save_path,"/test_ynm_rec_count_plot.xlsx"),
+  save_results_with_plot( m_y_R, file = paste0(save_path,"/test_ynm_rec_count_plot_all.xlsx"),
                           sheet = "dtrw_cauchy_0",
                           p = p,
                           figure_width = 7,
@@ -770,7 +770,7 @@ p = plot_results(m_y_y, "gamma", "ynm vs ynm", xlab_name="Gamma (γ)", ymax= 20)
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_y_y, file = paste0(save_path,"/test_ynm_rec_count_plot.xlsx"),
+  save_results_with_plot( m_y_y, file = paste0(save_path,"/test_ynm_rec_count_plot_all.xlsx"),
                           sheet = "detection",
                           p = p,
                           figure_width = 7,
