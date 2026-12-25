@@ -522,34 +522,283 @@ stirling_second_kind_ldm = function(T,theta,scale=1){  ## compute stirling numbe
   }
   return(s)
 }
-
-#' Distribution of number of records in LDM process
+# LDM ----------
+#' Distribution of the Number of Records in an LDM Process
 #'
-#'Distribution of the number of records in LDM model with \eqn{Gumbel} underlying distribution. The function computes the probability of observing \eqn{m} records in a process of length \eqn{T}.
+#' @description
+#' Computes the probability of observing exactly \eqn{m} upper records
+#' in a Linear Drift Model (LDM) process of length \eqn{T}.
+#'
+#' The function supports several underlying innovation distributions,
+#' including Gumbel, Weibull, Frechet, Normal, Student-t, and
+#' reverse-Weibull distributions.
+#'
+#' For Gumbel innovations, an analytical expression based on
+#' generalized Stirling numbers is available. For other distributions,
+#' record-count probabilities are estimated using Monte Carlo simulation.
+#'
 #' @details
-#' An LDM process is defined as \eqn{X_t = Y_t + \theta t },
-#' where \eqn{Y_t} are independent and identically distributed random variable.
-#' The properties are studied when \eqn{Y_t} follow a \eqn{Gumbel(\alpha, \beta)} distribution.
+#' A Linear Drift Model is defined as
 #'
-#' It is computed as \eqn{P[N_T=m] = e^{\theta \times T / \beta} * s[T,m] / \prod_{t=1}^{T} u_t }
+#' \deqn{X_t = Y_t + \theta t, \quad t = 1, \ldots, T,}
 #'
-#' where \eqn{u_t = e^{-\theta/\beta} \times \frac{(1-e^{-\theta t/\beta})}{(1-e^{-\theta/\beta})}}
+#' where:
+#' \itemize{
+#'   \item \eqn{Y_t} are independent and identically distributed
+#'   continuous random variables.
+#'   \item \eqn{\theta} is the linear drift parameter.
+#'   \item \eqn{T} is the total number of observations.
+#' }
 #'
-#' \eqn{T} is the length of the process, \eqn{\theta} is the LDM slope, \eqn{\beta} is the scale parameter of the \eqn{Gumbel} distribution
-#' @param m the observed number of record
-#' @param T the length of the series
-#' @param theta the LDM parameter, slope \eqn{\theta > 0}
-#' @param scale (optional, 1 by default) the scale or \eqn{\beta} parameter of the \eqn{Gumbel} distribution
-#' @param s (NA by default) the Stirling matrix of the seconf kind
-#' @returns a probability less than one
+#' An upper record occurs at time \eqn{t} when
+#'
+#' \deqn{X_t > \max(X_1, \ldots, X_{t-1}).}
+#'
+#' The first observation is always considered a record.
+#'
+#' The total number of records is
+#'
+#' \deqn{N_T = \sum_{t=1}^{T} I_t,}
+#'
+#' where \eqn{I_t} denotes the record indicator.
+#'
+#' \strong{Analytical method: Gumbel innovations}
+#'
+#' When the innovations follow a Gumbel distribution with
+#' location parameter \eqn{\alpha} and scale parameter \eqn{\beta},
+#' the record-count distribution can be computed analytically.
+#'
+#' The implemented expression is
+#'
+#' \deqn{
+#' P(N_T=m) =
+#' \frac{\exp(-\theta T/\beta)\,s[T,m]}
+#' {\prod_{t=1}^{T}u_t},
+#' }
+#'
+#' where
+#'
+#' \deqn{
+#' u_t =
+#' \exp(-\theta/\beta)
+#' \frac{1-\exp(-\theta t/\beta)}
+#' {1-\exp(-\theta/\beta)}.
+#' }
+#'
+#' Here, \eqn{s[T,m]} denotes the corresponding generalized
+#' Stirling coefficient computed by \code{stirling_second_kind_ldm()}.
+#'
+#' The Gumbel location parameter does not affect record occurrence
+#' probabilities.
+#'
+#' The analytical implementation assumes \eqn{\theta > 0}.
+#'
+#' \strong{Monte Carlo method: General innovations}
+#'
+#' For other innovation distributions, the probability
+#' \eqn{P(N_T=m)} is estimated by generating \eqn{n_sim}
+#' independent LDM trajectories.
+#'
+#' For each simulated trajectory, the total number of upper records
+#' is calculated.
+#'
+#' The estimated probability is
+#'
+#' \deqn{
+#' \widehat{P}(N_T=m) =
+#' \frac{1}{n_sim}
+#' \sum_{b=1}^{n_sim}
+#' \mathbf{1}(N_T^{(b)}=m).
+#' }
+#'
+#' Monte Carlo estimation preserves the dependence structure
+#' between record indicators and does not assume their independence.
+#'
+#' The supported innovation distributions are:
+#'
+#' \itemize{
+#'   \item \code{"gumbel"}: Gumbel innovations.
+#'   \item \code{"weibull"}: Standard Weibull innovations.
+#'   \item \code{"frechet"}: Frechet innovations.
+#'   \item \code{"normal"}: Gaussian innovations.
+#'   \item \code{"student"}: Student-t innovations.
+#'   \item \code{"reverse_weibull"}: Negative Weibull innovations,
+#'   representing a bounded upper-tail distribution.
+#' }
+#'
+#' The standard Weibull and reverse-Weibull distributions are
+#' distinct. The latter has a finite upper endpoint and is
+#' associated with the reverse-Weibull extreme-value domain.
+#'
+#' \strong{Method selection}
+#'
+#' \itemize{
+#'   \item \code{"auto"}: Uses the analytical expression for
+#'   Gumbel innovations and Monte Carlo simulation otherwise.
+#'   \item \code{"analytical"}: Uses the Gumbel analytical expression.
+#'   \item \code{"simulation"}: Uses Monte Carlo simulation for
+#'   any supported innovation distribution.
+#' }
+#'
+#' @param m Integer or integer vector specifying the number of
+#' upper records. Values must lie between \eqn{1} and \eqn{T}.
+#'
+#' @param T Positive integer specifying the length of the LDM process.
+#'
+#' @param theta Numeric scalar specifying the linear drift parameter
+#' \eqn{\theta}. Positive values correspond to increasing drift,
+#' negative values to decreasing drift, and zero to no drift.
+#' The analytical Gumbel implementation requires \eqn{\theta > 0}.
+#'
+#' @param scale Positive numeric scalar specifying the innovation
+#' scale parameter. Default is \code{1}.
+#' For Normal innovations, this corresponds to the standard deviation.
+#'
+#' @param distribution Character string specifying the innovation
+#' distribution. One of \code{"gumbel"}, \code{"weibull"},
+#' \code{"frechet"}, \code{"normal"}, \code{"student"},
+#' or \code{"reverse_weibull"}.
+#' Default is \code{"gumbel"}.
+#'
+#' @param shape Positive numeric scalar specifying the shape parameter
+#' for Weibull, Frechet, and reverse-Weibull innovations.
+#' Default is \code{2}.
+#'
+#' @param df Positive numeric scalar specifying the degrees of freedom
+#' of the Student-t distribution. Default is \code{5}.
+#'
+#' @param n_sim Positive integer specifying the number of Monte Carlo
+#' simulations used to estimate the record-count distribution.
+#' Default is \code{100000}.
+#' Ignored when the analytical method is selected.
+#'
+#' @param seed Optional integer specifying the random seed for
+#' reproducible Monte Carlo simulations. Default is \code{NULL}.
+#'
+#' @param s Optional precomputed generalized Stirling matrix,
+#' as returned by \code{stirling_second_kind_ldm()}.
+#' Default is \code{NULL}, in which case the matrix is computed
+#' internally when using the analytical method.
+#' Ignored for Monte Carlo estimation.
+#'
+#' @param method Character string specifying the computational method:
+#' \code{"auto"}, \code{"analytical"}, or \code{"simulation"}.
+#' Default is \code{"auto"}.
+#'
+#' @return
+#' A numeric vector containing the probability of observing exactly
+#' \eqn{m} upper records in an LDM process of length \eqn{T}.
+#'
+#' The returned vector has the same length and ordering as \code{m}.
+#' Each probability lies between \eqn{0} and \eqn{1}.
+#'
+#' For Monte Carlo estimation, the probabilities are empirical
+#' estimates and are subject to simulation uncertainty.
+#'
+#' @note
+#' The record-count distribution depends on the innovation
+#' distribution, its parameters, the drift magnitude, and the
+#' observation horizon.
+#'
+#' The same numerical drift parameter may produce different
+#' record-count distributions under different innovation families.
+#' Standardizing the drift relative to the innovation scale or
+#' interquartile range may facilitate comparisons.
+#'
+#' For zero drift and continuous iid innovations, the record-count
+#' distribution is distribution-free.
+#'
 #' @export
 #'
 #' @examples
-#' rec_count_dist_ldm(m=5,T=25, theta=0.5)
-#' # 0.006915892
+#' \dontrun{
 #'
-#' rec_count_dist_ldm(m=5,T=25, theta=0.5, s = stirling_second_kind_ldm(T=25,theta=0.5,scale=1))
-#' # 0.006915892
+#' # Analytical Gumbel record-count probability
+#' rec_count_dist_ldm(
+#'   m = 5,
+#'   T = 50,
+#'   theta = 0.1,
+#'   distribution = "gumbel"
+#' )
+#'
+#' # Weibull underlying distribution using Monte Carlo simulation
+#' rec_count_dist_ldm(
+#'   m = 5,
+#'   T = 50,
+#'   theta = 0.1,
+#'   distribution = "weibull",
+#'   shape = 2,
+#'   n_sim = 1000,
+#'   seed = 123
+#' )
+#'
+#' # Frechet underlying distribution
+#' rec_count_dist_ldm(
+#'   m = 1:10,
+#'   T = 50,
+#'   theta = 0.1,
+#'   distribution = "frechet",
+#'   shape = 3,
+#'   n_sim = 1000,
+#'   seed = 123
+#' )
+#'
+#' # Normal underlying distribution
+#' rec_count_dist_ldm(
+#'   m = 1:10,
+#'   T = 50,
+#'   theta = 0.1,
+#'   distribution = "normal",
+#'   method = "simulation",
+#'   n_sim = 1000,
+#'   seed = 123
+#' )
+#'
+#' # Compare Distributions
+#' T <- 50
+#' theta <- 0.1
+#'
+#' models <- c(
+#'   "gumbel",
+#'   "weibull",
+#'   "frechet",
+#'   "normal",
+#'   "student",
+#'   "reverse_weibull"
+#' )
+#'
+#' probabilities <- lapply(models, function(dist) {
+#'
+#'   rec_count_dist_ldm(
+#'     m = 1:T,
+#'     T = T,
+#'     theta = theta,
+#'     distribution = dist,
+#'     shape = 2,
+#'     df = 5,
+#'     n_sim = 100000,
+#'     seed = 123
+#'   )
+#' })
+#'
+#' names(probabilities) <- models
+#'
+#' matplot(
+#'   1:T,
+#'   do.call(cbind, probabilities),
+#'   type = "l",
+#'   lty = 1,
+#'   xlab = "Number of records",
+#'   ylab = "Probability"
+#' )
+#'
+#' legend(
+#'   "topright",
+#'   legend = models,
+#'   col = seq_along(models),
+#'   lty = 1
+#' )
+#' }
 rec_count_dist_ldm <- function(
     m,
     T,
