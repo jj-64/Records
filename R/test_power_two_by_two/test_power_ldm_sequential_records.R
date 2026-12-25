@@ -7,68 +7,257 @@ devtools::load_all(".")
 # library(Records)
 
 n_sim <- 1000
-T <- seq(40, 100, by = 10)
+T_value <- seq(40, 100, by = 10)
 alpha = 0.05
 save = TRUE
 save_path ="inst/extdata/test_power_two_by_two/"
 # ______________________________________
 # Generic Simulation Function ----------
 # ______________________________________
+simulate_model <- function(param_values,
+                           param_name,
+                           T,
+                           n_sim,
+                           generator,
+                           series_args = list(),
+                           test_fun,
+                           test_args = list(),
+                           n_arg = "T",
+                           parallel = FALSE,
+                           workers = NULL,
+                           seed = NULL,
+                           pkg_name = NULL,          # e.g. "myrecpkg" (installed)
+                           pkg_path = NULL) {        # e.g. "." for pkgload::load_all() on workers
 
-simulate_model <- function(param_values, ## vector of values of the parameter that we are simulating upon
-                           param_name, ## string: the parameter we are simulation upon "gamma", "theta", "scale"...
-                           T, ## integer: length of the simulated series
-                           n_sim,  ## integer: number of simulations
-                           generator, ## function:the function generating the series
-                           series_args=list(), ## arguments of the generator function other than "T" and the "param_name" we are simulating
-                           test_fun, ## function: test function
-                           test_args=list(),
-                           n_arg="T"){ # could be "T" or "n"
+  run_one_sim <- function(i, param_val, t_val, test_fun_resolved) {
+    args <- series_args
+    args[[param_name]] <- param_val
+    args[[n_arg]] <- t_val
 
-  results <- as.data.frame(matrix(0, nrow=length(param_values), ncol=length(T)+2))
-  results[,1] <- param_values
-  colnames(results) <- c(param_name, paste0("T_", T), "average")
+    x <- do.call(generator, args)
 
-  for (k in seq_along(T)) {
-    for (j in seq_along(param_values)) {
-      dec <- rep(NA, n_sim)
-      for (i in 1:n_sim) {
-        # Build generator args
-        args <- series_args
-        args[[param_name]] <- param_values[j]
-        args[[n_arg]] <- T[k]   # could be "T" or "n"
+    test_call <- c(
+      list(X = rec_values(x), record_times = rec_times(x)),
+      test_args
+    )
+    do.call(test_fun_resolved, test_call)$decision
+  }
 
-        x <- do.call(generator, args)
+  if (isTRUE(parallel)) {
+    if (!requireNamespace("future", quietly = TRUE) ||
+        !requireNamespace("future.apply", quietly = TRUE)) {
+      stop("Please install 'future' and 'future.apply' to use parallel = TRUE.")
+    }
 
-        # Apply test function
-        test_call <- c(list(X=rec_values(x), record_times = rec_times(x)) ,test_args)
-        dec[i] <- do.call(test_fun, test_call)$decision
+    old_plan <- future::plan()
+    on.exit(future::plan(old_plan), add = TRUE)
+
+    if (!is.null(workers)) {
+      future::plan(future::multisession, workers = workers)
+    } else if (inherits(old_plan, "sequential")) {
+      future::plan(future::multisession)
+    }
+
+    # Bootstrap workers so stage1/stage2 helpers exist inside the package/dev env
+    if (!is.null(pkg_path)) {
+      if (!requireNamespace("pkgload", quietly = TRUE)) {
+        stop("Please install 'pkgload' to use pkg_path with parallel = TRUE.")
       }
-      valid <- na.omit(dec)
-      results[j, k+1] <- mean(valid=="no") * 100
+      future.apply::future_lapply(
+        seq_len(future::nbrOfWorkers()),
+        function(w) {
+          suppressMessages(pkgload::load_all(pkg_path, quiet = TRUE))
+          NULL
+        },
+        future.seed = FALSE
+      )
+    } else if (!is.null(pkg_name)) {
+      future.apply::future_lapply(
+        seq_len(future::nbrOfWorkers()),
+        function(w) {
+          suppressPackageStartupMessages(library(pkg_name, character.only = TRUE))
+          NULL
+        },
+        future.seed = FALSE
+      )
     }
   }
 
-  if(length(T) >1) {
-  results[,"average"] <- rowMeans(results[,2:(length(T)+1)])
-  } else {results[,"average"] <- results[,2]}
+  results <- as.data.frame(matrix(0, nrow = length(param_values), ncol = length(T) + 2))
+  results[, 1] <- param_values
+  colnames(results) <- c(param_name, paste0("T_", T), "average")
 
-  results = results %>% mutate(
-    se_average  =  sqrt(average * (100 - average) / n_sim),
+  # Resolve once in the caller frame (works for functions, names, or strings)
+  test_fun_resolved <- if (is.character(test_fun)) get(test_fun, mode = "function") else test_fun
 
-  average_LCL = pmax(
-    0,
-    average - 1.96 * se_average
-  ),
+  for (k in seq_along(T)) {
+    t_val <- T[k]
+    for (j in seq_along(param_values)) {
+      param_val <- param_values[j]
+      cell_seed <- if (!is.null(seed)) seed + (k - 1L) * length(param_values) + j else TRUE
 
-  average_UCL= pmin(
-    100,
-    average + 1.96 * se_average
+      if (isTRUE(parallel)) {
+        dec <- future.apply::future_vapply(
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          FUN.VALUE = character(1),
+          param_val = param_val,
+          t_val = t_val,
+          test_fun_resolved = test_fun_resolved,
+          future.seed = cell_seed
+        )
+      } else {
+        if (!is.null(seed)) set.seed(cell_seed)
+        dec <- vapply(
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          FUN.VALUE = character(1),
+          param_val = param_val,
+          t_val = t_val,
+          test_fun_resolved = test_fun_resolved
+        )
+      }
+
+      valid <- stats::na.omit(dec)
+      results[j, k + 1] <- mean(valid == "no") * 100
+    }
+  }
+
+  if (length(T) > 1) {
+    results[, "average"] <- rowMeans(results[, 2:(length(T) + 1), drop = FALSE])
+  } else {
+    results[, "average"] <- results[, 2]
+  }
+
+  results <- dplyr::mutate(
+    results,
+    se_average = sqrt(average * (100 - average) / n_sim),
+    average_LCL = pmax(0, average - 1.96 * se_average),
+    average_UCL = pmin(100, average + 1.96 * se_average)
   )
-  )
+
   return(results)
 }
-
+# simulate_model <- function(param_values,          # vector of parameter values
+#                            param_name,            # string: parameter name ("gamma", "theta", "scale", ...)
+#                            T,                     # integer vector: sample sizes / series lengths
+#                            n_sim,                 # integer: number of simulations per (T, param) cell
+#                            generator,             # function generating the series
+#                            series_args = list(),  # extra args for generator
+#                            test_fun,              # test function
+#                            test_args = list(),    # extra args for test_fun
+#                            n_arg = "T",           # "T" or "n"
+#                            parallel = FALSE,      # FALSE = sequential, TRUE = parallel sessions
+#                            workers = NULL,        # optional number of workers (NULL = use current plan)
+#                            seed = NULL) {         # optional seed for reproducibility
+#
+#   # Outside run_one_sim(), inside simulate_model() when parallel = TRUE:
+#   pkg_ns <- asNamespace("Records") # replace with your package name
+#
+#   # Capture local copies from the parent session (load_all)
+#   stage1_fun <- test_ldm_sequential_linearity_stage1
+#   stage2_fun <- test_ldm_sequential_drift_detection_stage2
+#   rec_vals_fun <- rec_values
+#   rec_times_fun <- rec_times
+#
+#   # Helper for a single Monte Carlo replicate
+#   run_one_sim <- function(i, param_val, t_val,
+#                           #stage1_fun, stage2_fun,
+#                           rec_vals_fun, rec_times_fun,
+#                           test_fun_resolved, test_fun_resolved2
+#                           ) {
+#     # If stage2 calls stage1 by unqualified name from the global/caller frame:
+#     if (!exists("test_ldm_sequential_linearity_stage1", mode = "function", inherits = FALSE)) {
+#       assign("test_ldm_sequential_linearity_stage1", stage1_fun, envir = environment(test_fun_resolved))
+#     }
+#
+#     if (!exists("test_ldm_sequential_drift_detection_stage2", mode = "function", inherits = FALSE)) {
+#       assign("test_ldm_sequential_drift_detection_stage2", stage2_fun, envir = environment(test_fun_resolved2))
+#     }
+#
+#     args <- series_args
+#     args[[param_name]] <- param_val
+#     args[[n_arg]] <- t_val
+#
+#     x <- do.call(generator, args)
+#
+#     test_call <- c(
+#       list(X = rec_vals_fun(x), record_times = rec_times_fun(x)),
+#       test_args
+#     )
+#     do.call(test_fun, test_call)$decision
+#   }
+#
+#   # Configure backend if parallel is requested
+#   if (isTRUE(parallel)) {
+#     if (!requireNamespace("future", quietly = TRUE) ||
+#         !requireNamespace("future.apply", quietly = TRUE)) {
+#       stop("Please install 'future' and 'future.apply' to use parallel = TRUE.")
+#     }
+#
+#     old_plan <- future::plan()
+#     on.exit(future::plan(old_plan), add = TRUE)
+#
+#     if (!is.null(workers)) {
+#       future::plan(future::multisession, workers = workers)
+#     } else if (inherits(old_plan, "sequential")) {
+#       future::plan(future::multisession)
+#     }
+#   }
+#
+#   results <- as.data.frame(matrix(0, nrow = length(param_values), ncol = length(T) + 2))
+#   results[, 1] <- param_values
+#   colnames(results) <- c(param_name, paste0("T_", T), "average")
+#
+#   for (k in seq_along(T)) {
+#     t_val <- T[k]
+#
+#     for (j in seq_along(param_values)) {
+#       param_val <- param_values[j]
+#
+#       # Offset seed deterministically per (k, j) cell so parallel & sequential stay distinct
+#       cell_seed <- if (!is.null(seed)) seed + (k - 1L) * length(param_values) + j else TRUE
+#
+#       if (isTRUE(parallel)) {
+#         dec <- future.apply::future_vapply(
+#           X = seq_len(n_sim),
+#           FUN = run_one_sim,
+#           FUN.VALUE = character(1),
+#           param_val = param_val,
+#           t_val = t_val,
+#           future.seed = cell_seed
+#         )
+#       } else {
+#         if (!is.null(seed)) set.seed(cell_seed)
+#         dec <- vapply(
+#           X = seq_len(n_sim),
+#           FUN = run_one_sim,
+#           FUN.VALUE = character(1),
+#           param_val = param_val,
+#           t_val = t_val
+#         )
+#       }
+#
+#       valid <- stats::na.omit(dec)
+#       results[j, k + 1] <- mean(valid == "no") * 100
+#     }
+#   }
+#
+#   if (length(T) > 1) {
+#     results[, "average"] <- rowMeans(results[, 2:(length(T) + 1), drop = FALSE])
+#   } else {
+#     results[, "average"] <- results[, 2]
+#   }
+#
+#   results <- dplyr::mutate(
+#     results,
+#     se_average = sqrt(average * (100 - average) / n_sim),
+#     average_LCL = pmax(0, average - 1.96 * se_average),
+#     average_UCL = pmin(100, average + 1.96 * se_average)
+#   )
+#
+#   return(results)
+# }
 # ______________________________________
 # Plotting Function ------------
 # ______________________________________
@@ -537,20 +726,23 @@ save_results_with_plot <- function(
 gamma <- c(1.05,seq(1.05, 1.3, by=0.05))
 m_L_y <- simulate_model(
   param_values = gamma,
-  T = T,
+  T = T_value,
   n_sim = n_sim,
   generator = ynm_series,
   param_name = "gamma",
   n_arg = "T",
   test_fun = test_ldm_sequential,
-  series_args = list(dist="norm",location=0, scale=1),
-  test_args = list(obs_type = "records")
+  series_args = list(dist = "norm", location = 0, scale = 1),
+  test_args = list(obs_type = "records"),
+  parallel = TRUE,
+  workers = 4,
+  pkg_path = "."
 )
 p = plot_results(m_L_y, "gamma", "ldm vs ynm - Weibull", xlab_name="Gamma (γ)", ymax=100)
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx.xlsx"),
+  save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx"),
                           sheet = "ynm_norm_0_1",
                           p = p,
                           figure_width = 7,
@@ -564,20 +756,23 @@ if(save == TRUE) {
 b <- sqrt(seq(1, 2,1))
 m_L_c <- simulate_model(
   param_values = b,
-  T = T,
+  T = T_value,
   n_sim = n_sim,
   generator = rnorm, #VGAM::rgumbel,
   param_name = "sd",   # param goes into scale=
   n_arg = "n",           # rgumbel expects n=
   test_fun =  test_ldm_sequential,
   series_args = list(mean=0),
-  test_args = list( obs_type = "records")
+  test_args = list( obs_type = "records"),
+  parallel = TRUE,
+  workers = 4,
+  pkg_path = "."
 )
 p = plot_results(m_L_c, "sd", title="ldm vs Classical", xlab_name="scale parameter for normal")
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_L_c, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx.xlsx"),
+  save_results_with_plot( m_L_c, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx"),
                           sheet = "iid_norm_0",
                           p = p,
                           figure_width = 7,
@@ -591,20 +786,24 @@ if(save == TRUE) {
 scale_vals <- seq(1, 2, 1)
 m_L_R <- simulate_model(
   param_values = scale_vals,
-  T = T,
+  T = T_value,
   n_sim = n_sim,
   generator = dtrw_series,
   param_name =  "scale",      # sd for dtrw and scale for Cauchy
   n_arg = "T",
   test_fun =  test_ldm_sequential,
   series_args = list(dist="cauchy",location=0),
-  test_args = list( obs_type = "records")
-              )
+  test_args = list( obs_type = "records"),
+  parallel = TRUE,
+  workers = 4,
+  pkg_path = "."
+)
+
 p = plot_results(m_L_R, "scale", title= "ldm vs dtrw - Cauchy", xlab_name="Scale (σ²)")
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_L_R, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx.xlsx"),
+  save_results_with_plot( m_L_R, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx"),
                           sheet = "dtrw_cauchy_0",
                           p = p,
                           figure_width = 7,
@@ -618,21 +817,24 @@ if(save == TRUE) {
 theta_vals <- seq(0.2,0.5,0.1)
 m_L_L <- simulate_model(
   param_values = theta_vals,
-  T = T,
+  T = T_value,
   n_sim = n_sim,
   generator =ldm_series,
   param_name = "theta",      # sd for dtrw and scale for Cauchy
   n_arg = "T",
   test_fun = test_ldm_sequential,
   series_args = list(dist = "gumbel", loc=0, scale=1), #list(dist= "norm", mean = 0, sd = 1),
-  test_args = list(obs_type = "records")
+  test_args = list(obs_type = "records"),
+  parallel = TRUE,
+  workers = 4,
+  pkg_path = "."
 )
 
 p = plot_results(m_L_L, "theta", "ldm vs ldm", xlab_name=" Theta (Θ) ", ymax= 100)
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
-  save_results_with_plot( m_L_L, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx.xlsx"),
+  save_results_with_plot( m_L_L, file = paste0(save_path,"/test_ldm_sequential_plot_records.xlsx"),
                           sheet = "detection",
                           p = p,
                           figure_width = 7,
@@ -640,3 +842,82 @@ if(save == TRUE) {
                           dpi = 600
   )
 }
+
+benchmark_ldm_type1 <- function(
+    n_sim = 500,
+    T_values = c(50, 100, 200),
+    drift = 0.2,
+    sd = 1.0,
+    alpha = 0.05,
+    seed = 42
+) {
+  set.seed(seed)
+
+  # Helper: LDM generator X_t = drift * t + eps_t
+  gen_ldm <- function(T_len, drift, sd) {
+    drift * seq_len(T_len) + stats::rnorm(T_len, mean = 0, sd = sd)
+  }
+
+  rows <- list()
+  idx <- 1L
+
+  for (T_len in T_values) {
+    for (ot in c("all", "records")) {
+      decisions <- character(n_sim)
+      stage1_fail <- logical(n_sim)
+      stage2_fail <- logical(n_sim)
+      n_used <- integer(n_sim)
+
+      for (i in seq_len(n_sim)) {
+        X <- gen_ldm(T_len, drift = drift, sd = sd)
+
+        if (ot == "all") {
+          rt <- seq_along(X)
+          x_in <- X
+        } else {
+          rt <- rec_times(X)
+          x_in <- rec_values(X)
+        }
+
+        n_used[i] <- length(x_in)
+
+        res <- test_ldm_sequential(
+          X = x_in,
+          record_times = rt,
+          alpha = alpha,
+          obs_type = ot
+        )
+
+        decisions[i] <- as.character(res$decision)
+        stage1_fail[i] <- !is.null(res$stage1_decision) && res$stage1_decision != "Sameslope"
+        stage2_fail[i] <- !stage1_fail[i] && decisions[i] != "ldm"
+      }
+
+      rows[[idx]] <- data.frame(
+        T_value = T_len,
+        obs_type = ot,
+        mean_n = round(mean(n_used), 1),
+        type1_error = round(mean(decisions != "ldm"), 4),
+        stage1_rej_rate = round(mean(stage1_fail), 4),
+        stage2_rej_rate = round(mean(stage2_fail), 4),
+        ldm_detect_rate = round(mean(decisions == "ldm"), 4),
+        stringsAsFactors = FALSE
+      )
+      idx <- idx + 1L
+    }
+  }
+
+  do.call(rbind, rows)
+}
+
+# Run benchmark
+bm <- benchmark_ldm_type1(
+  n_sim = 500,
+  T_values = c(50, 100, 200),
+  drift = 0.2,
+  sd = 1.0,
+  alpha = 0.05,
+  seed = 123
+)
+
+print(bm)
