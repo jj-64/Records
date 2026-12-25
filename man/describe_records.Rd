@@ -100,6 +100,4 @@ or reuse them without bloating the data frame with list-columns.
 }
 \seealso{
 \code{\link[psych:describe]{psych::describe()}}
-
-\code{\link[psych:describe]{psych::describe()}}
 }
