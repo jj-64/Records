@@ -301,6 +301,11 @@ estimate_ynm_moments_unbias = function(X, variance = TRUE){ ## compute the secon
 #' @param step Step size for the search grid. Default is 0.001.
 #' @param variance Logical; if TRUE (default), compute the analytical or approximate variance.
 #' @param approximate Logical; if TRUE, use the asymptotic approximation for the variance.
+#' @param obs_type String. "all" if data provided is the whole series \eqn{X_t} or
+#' "records" if the underlying series is \eqn{R_n}.
+#' @param record_times Numeric vector of the occurence times of records. (Default is NULL).
+#' Forced in case "obs_type" = "records"
+#' @param T numeric. the length of the series (Deafult is NULL). To be provided in case ob "obs_type" = "records"
 #'
 #' @return A list containing:
 #' \item{gamma}{Estimated \eqn{\gamma} parameter.}

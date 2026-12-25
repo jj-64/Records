@@ -30,6 +30,7 @@
 #' @param min_rsq Numeric. The minimum R-square accepted for a good linear fit (Default = 0.8)
 #' @param iid_test_type Character string specifying the portmanteau statistic.
 #' @param verbose logical default is FALSE, summary is not printed
+#' @param collect_errors logical(default = TRUE) to show errors if any
 #' @return A list containing:
 #'
 #' 1 - decision: A data frame with 24 rows:

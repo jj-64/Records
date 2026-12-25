@@ -28,6 +28,14 @@ estimate_ynm_mle_indicator(
 \item{max}{Upper bound for the search range of \eqn{\gamma}. Default is 5.}
 
 \item{step}{Step size for the search grid. Default is 0.001.}
+
+\item{obs_type}{String. "all" if data provided is the whole series \eqn{X_t} or
+"records" if the underlying series is \eqn{R_n}.}
+
+\item{record_times}{Numeric vector of the occurence times of records. (Default is NULL).
+Forced in case "obs_type" = "records"}
+
+\item{T}{numeric. the length of the series (Deafult is NULL). To be provided in case ob "obs_type" = "records"}
 }
 \value{
 A list containing:
