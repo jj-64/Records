@@ -334,59 +334,314 @@ estimate_ynm_moments_unbias = function(X, variance = TRUE){ ## compute the secon
 #' # $variance
 #' # [1] 0.00512213
 #' @export
-estimate_ynm_mle_indicator <- function(X, variance = TRUE, approximate = FALSE,
-                                       min = 1, max = 5, step = 0.001) {
+estimate_ynm_mle_indicator <- function(
+    X,
+    variance = TRUE,
+    approximate = FALSE,
+    min = 1,
+    max = 5,
+    step = 0.001,
+    obs_type = c("all", "records"),
+    record_times = NULL,
+    T = NULL
+) {
 
-  if (!is.numeric(X) || length(X) < 4)
-    stop("X must be a numeric vector of length > 4.")
+  # ____________________________________________________________
+  # 1. Input validation
+  # ____________________________________________________________
 
-  # --- Precompute quantities ---
-  T <- length(X)
-  delta <- is_rec(X)
-  N <- rec_count(X)
+  obs_type <- match.arg(obs_type)
 
-  # --- Derivative of log-likelihood wrt v ---
-  dLog <- function(v) {
-    k <- 2:T
-    term <- delta[k] * (k - 1) * v^(k - 2) / (1 - v^(k - 1))
-    -N / (1 - v) + (T - N) / v + (T * v^(T - 1)) / (1 - v^T) + sum(term)
+  if (!is.numeric(X) || length(X) == 0 ||
+      any(!is.finite(X))) {
+    stop("X must be a non-empty finite numeric vector.")
   }
 
-  # --- Search for optimal gamma ---
-  gamma_grid <- seq(min, max, by = step)
-  v_grid <- 1 / gamma_grid
-  dvals <- vapply(v_grid, dLog, numeric(1))
-  gamma_hat <- gamma_grid[which.min(abs(dvals))]
+  if (!is.numeric(min) || !is.numeric(max) ||
+      length(min) != 1 || length(max) != 1 ||
+      !is.finite(min) || !is.finite(max) ||
+      min < 1 || max <= min) {
+    stop("Require 1 <= min < max.")
+  }
 
-  # --- Variance estimation ---
-  var_hat <- NA_real_
+  if (!is.numeric(step) || length(step) != 1 ||
+      !is.finite(step) || step <= 0) {
+    stop("step must be a positive finite number.")
+  }
 
-  if (isTRUE(variance)) {
-    if (approximate) {
-      # Approximate variance (large-sample)
-      v <- 1 / gamma_hat
-      var_hat <- (1 - v) / (T * v^3)
+  # ____________________________________________________________
+  # 2. Construct record indicators
+  # ____________________________________________________________
+
+  if (obs_type == "all") {
+
+    T <- length(X)
+
+    if (T < 4)
+      stop("The complete series must contain at least 4 observations.")
+
+    delta <- as.numeric(is_rec(X))
+
+    if (length(delta) != T ||
+        anyNA(delta) ||
+        any(!delta %in% c(0, 1))) {
+      stop("is_rec(X) must return a binary vector of length T.")
+    }
+
+    record_times <- which(delta == 1)
+
+  } else {
+
+    # X contains only record values
+
+    if (is.null(record_times)) {
+      stop("record_times must be supplied when obs_type = 'records'.")
+    }
+
+    if (!is.numeric(record_times) ||
+        length(record_times) != length(X) ||
+        any(!is.finite(record_times)) ||
+        any(record_times < 1) ||
+        any(record_times != floor(record_times)) ||
+        is.unsorted(record_times, strictly = TRUE)) {
+      stop(
+        "record_times must be strictly increasing positive integers ",
+        "with the same length as X."
+      )
+    }
+
+    if (record_times[1] != 1)
+      stop("The first record must occur at time 1.")
+
+    if (is.null(T)) {
+      stop(
+        "Supply T, the total length of the original series, ",
+        "when obs_type = 'records'."
+      )
+    }
+
+    if (!is.numeric(T) || length(T) != 1 ||
+        !is.finite(T) || T < 4 ||
+        T != floor(T) || T < max(record_times)) {
+      stop("T must be an integer >= 4 and >= max(record_times).")
+    }
+
+    # Reconstruct the complete record-indicator vector
+    delta <- numeric(T)
+    delta[record_times] <- 1
+  }
+
+  # Number of records
+  N <- sum(delta)
+
+  # ____________________________________________________________
+  # 3. Log-likelihood
+  # ____________________________________________________________
+
+  # Parameterization: v = 1 / gamma
+  #
+  # L(v) proportional to:
+  #
+  # (1-v)^N * v^(T-N) / (1-v^T)
+  # multiplied by
+  # prod_{k=2}^T (1-v^(k-1))^(-delta[k])
+  #
+  # Use record times directly to avoid unnecessary calculations.
+
+  k_rec <- record_times[record_times >= 2]
+
+  logLik <- function(gamma) {
+
+    if (!is.finite(gamma) || gamma < 1)
+      return(-Inf)
+
+    # Limit at gamma = 1
+    if (gamma == 1) {
+      return(-sum(log(k_rec)))
+    }
+
+    v <- 1 / gamma
+
+    # Stable computation using expm1/log1p
+    log_one_minus_power <- function(power) {
+      log(-expm1(power * log(v)))
+    }
+
+    ll <- N * log1p(-v) +
+      (T - N) * log(v) -
+      log_one_minus_power(T)
+
+    if (length(k_rec) > 0) {
+      ll <- ll -
+        sum(log_one_minus_power(k_rec - 1))
+    }
+
+    return(ll)
+  }
+
+  # ____________________________________________________________
+  # 4. Maximum likelihood estimation
+  # ____________________________________________________________
+
+  # Handle the all-records case explicitly.
+  # The unrestricted MLE is gamma = Inf.
+
+  all_records <- (N == T)
+
+  if (all_records) {
+
+    gamma_hat <- max
+    boundary <- "upper"
+
+  } else {
+
+    opt <- optimize(
+      f = logLik,
+      interval = c(min, max),
+      maximum = TRUE,
+      tol = step
+    )
+
+    # Explicitly evaluate the boundaries
+    candidates <- c(min, opt$maximum, max)
+
+    ll_values <- vapply(
+      candidates,
+      logLik,
+      numeric(1)
+    )
+
+    gamma_hat <- candidates[which.max(ll_values)]
+
+    boundary <- if (gamma_hat == min) {
+      "lower"
+    } else if (gamma_hat == max) {
+      "upper"
     } else {
-      # Exact Fisher Information (requires rec_count_mean_ynm and rec_rate_ynm)
-      ent <- rec_count_mean_ynm(T = T, gamma = gamma_hat)
-      a <- (1 / (gamma_hat^2 * (gamma_hat - 1)^2)) * ent
-      b <- (1 / gamma_hat^2) * (T - ent)
-      c <- T * (1 + gamma_hat^T * (T - 1)) / (gamma_hat^2 * (gamma_hat^T - 1)^2)
-
-      i <- 2:T
-      d <- (i - 1) * (1 + (i - 2) * gamma_hat^(i - 1)) *
-        rec_rate_ynm(gamma_hat, i) /
-        (gamma_hat^2 * (gamma_hat^(i - 1) - 1)^2)
-
-      I <- a + b - c - sum(d)
-      var_hat <- 1 / I
+      "interior"
     }
   }
 
-  # --- Return results ---
+  # ____________________________________________________________
+  # 5. Variance estimation
+  # ____________________________________________________________
+
+  var_hat <- NA_real_
+
+  if (isTRUE(variance) && boundary == "interior") {
+
+    if (isTRUE(approximate)) {
+
+      # Large-sample approximation
+
+      v <- 1 / gamma_hat
+
+      var_hat <- (1 - v) / (T * v^3)
+
+    } else {
+
+      # Exact Fisher information
+
+      ent <- rec_count_mean_ynm(
+        T = T,
+        gamma = gamma_hat
+      )
+
+      a <- ent /
+        (gamma_hat^2 * (gamma_hat - 1)^2)
+
+      b <- (T - ent) / gamma_hat^2
+
+      c <- T *
+        (1 + gamma_hat^T * (T - 1)) /
+        (gamma_hat^2 * (gamma_hat^T - 1)^2)
+
+      i <- 2:T
+
+      d <- (i - 1) *
+        (1 + (i - 2) * gamma_hat^(i - 1)) *
+        rec_rate_ynm(gamma_hat, i) /
+        (
+          gamma_hat^2 *
+            (gamma_hat^(i - 1) - 1)^2
+        )
+
+      I <- a + b - c - sum(d)
+
+      if (is.finite(I) && I > 0) {
+        var_hat <- 1 / I
+      }
+    }
+  }
+
+  # ____________________________________________________________
+  # 6. Return results
+  # ____________________________________________________________
+
   return(list(
     param = gamma_hat,
-    variance = var_hat
+    variance = var_hat,
+    logLik = logLik(gamma_hat),
+    boundary = boundary,
+    T = T,
+    N = N,
+    record_times = record_times,
+    all_records = all_records
   ))
 }
+# estimate_ynm_mle_indicator <- function(X, variance = TRUE, approximate = FALSE,
+#                                        min = 1, max = 5, step = 0.001) {
+#
+#   if (!is.numeric(X) || length(X) < 4)
+#     stop("X must be a numeric vector of length > 4.")
+#
+#   # --- Precompute quantities ---
+#   T <- length(X)
+#   delta <- is_rec(X)
+#   N <- rec_count(X)
+#
+#   # --- Derivative of log-likelihood wrt v ---
+#   dLog <- function(v) {
+#     k <- 2:T
+#     term <- delta[k] * (k - 1) * v^(k - 2) / (1 - v^(k - 1))
+#     -N / (1 - v) + (T - N) / v + (T * v^(T - 1)) / (1 - v^T) + sum(term)
+#   }
+#
+#   # --- Search for optimal gamma ---
+#   gamma_grid <- seq(min, max, by = step)
+#   v_grid <- 1 / gamma_grid
+#   dvals <- vapply(v_grid, dLog, numeric(1))
+#   gamma_hat <- gamma_grid[which.min(abs(dvals))]
+#
+#   # --- Variance estimation ---
+#   var_hat <- NA_real_
+#
+#   if (isTRUE(variance)) {
+#     if (approximate) {
+#       # Approximate variance (large-sample)
+#       v <- 1 / gamma_hat
+#       var_hat <- (1 - v) / (T * v^3)
+#     } else {
+#       # Exact Fisher Information (requires rec_count_mean_ynm and rec_rate_ynm)
+#       ent <- rec_count_mean_ynm(T = T, gamma = gamma_hat)
+#       a <- (1 / (gamma_hat^2 * (gamma_hat - 1)^2)) * ent
+#       b <- (1 / gamma_hat^2) * (T - ent)
+#       c <- T * (1 + gamma_hat^T * (T - 1)) / (gamma_hat^2 * (gamma_hat^T - 1)^2)
+#
+#       i <- 2:T
+#       d <- (i - 1) * (1 + (i - 2) * gamma_hat^(i - 1)) *
+#         rec_rate_ynm(gamma_hat, i) /
+#         (gamma_hat^2 * (gamma_hat^(i - 1) - 1)^2)
+#
+#       I <- a + b - c - sum(d)
+#       var_hat <- 1 / I
+#     }
+#   }
+#
+#   # --- Return results ---
+#   return(list(
+#     param = gamma_hat,
+#     variance = var_hat
+#   ))
+# }
 
