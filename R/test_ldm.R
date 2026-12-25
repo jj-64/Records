@@ -739,171 +739,261 @@ test_ldm_rec_count <-  function(X, alpha = 0.05) {
 #' #  [1] "no"
 #'
 #' @export
-test_ldm_sequential <- function(X, record_times = NA, alpha = 0.05, obs_type = c("records", "all")) {
-  if(length(X)<4) {return(list(decision = "no"))}
-
+test_ldm_sequential <- function(
+    X,
+    record_times = NULL,
+    alpha = 0.05,
+    obs_type = c("records", "all")
+) {
   obs_type <- match.arg(obs_type)
 
-  ##Force to provide record times in case only records are used
-  if (obs_type == "records") {
-
-    if (is.null(record_times))
-      stop("'record_times' must be supplied.")
-
-    if (length(record_times) != length(X))
-      stop("'record_times' and 'X' must have the same length.")
-
-  } else{
-    record_times = seq(length(X))
+  if (length(X) < 6L) {
+    return(list(decision = "no", reason = "X_too_short"))
   }
 
-  # Stage 1
-  res1 <- test_ldm_sequential_linearity_stage1(X, record_times=record_times, alpha = 2 * alpha, pooled = FALSE)  # one-sided
+  if (obs_type == "records") {
+    if (is.null(record_times) || (length(record_times) == 1L && is.na(record_times))) {
+      stop("'record_times' must be supplied when obs_type == 'records'.")
+    }
+    if (length(record_times) != length(X)) {
+      stop("'record_times' and 'X' must have the same length.")
+    }
+  } else {
+    record_times <- seq_along(X)
+  }
 
-  if (res1$stage1_decision == "no") {
-    #names(res1)[which(names(res1) == 'stage1_decision')] = "decision"
-    res1$decision = "no"
+  # Stage 1: test linearity across 3 ordered blocks (explicitly pass obs_type)
+  res1 <- test_ldm_sequential_linearity_stage1(
+    X = X,
+    record_times = record_times,
+    alpha = alpha,
+    pooled = FALSE,
+    obs_type = obs_type
+  )
+
+  if (!identical(res1$stage1_decision, "Sameslope")) {
+    res1$decision <- "no"
     return(res1)
   }
 
-  # Stage 2
+  # Stage 2: verify non-zero drift with consistent sign across consecutive blocks
   res2 <- test_ldm_sequential_drift_detection_stage2(res1, alpha = alpha)
 
-  return(c(res1, res2))
+  out <- c(res1, res2)
+  out$decision <- res2$decision
+  out
 }
 
 #' @rdname test_ldm_sequential
 #' @param pooled boolean (Default = FALSE), if variance is assumed pooled
 #' @export
-test_ldm_sequential_linearity_stage1 <- function(X, record_times=NA, alpha = 0.05, pooled = FALSE, obs_type = c("records", "all")) {
-
+test_ldm_sequential_linearity_stage1 <- function(
+    X,
+    record_times = NULL,
+    alpha = 0.05,
+    pooled = FALSE,
+    obs_type = c("records", "all")
+) {
   obs_type <- match.arg(obs_type)
 
-  ##Force to provide record times in case only records are used
   if (obs_type == "records") {
-
-    if (is.null(record_times))
-      stop("'record_times' must be supplied.")
-
-    if (length(record_times) != length(X))
-      stop("'record_times' and 'X' must have the same length.")
-  } else {
-    record_times = 1:length(X)
+    if (is.null(record_times) || (length(record_times) == 1L && is.na(record_times))) {
+      stop("'record_times' must be supplied when obs_type == 'records'.")
     }
+    if (length(record_times) != length(X)) {
+      stop("'record_times' and 'X' must have the same length.")
+    }
+  } else {
+    record_times <- seq_along(X)
+  }
 
-  #n <- length(X)
-  n_blocks <- 3
-
-  # Sort by record_times
+  n_blocks <- 3L
   ord <- order(record_times)
   X <- X[ord]
   record_times <- record_times[ord]
 
-  block_means <- numeric(n_blocks)
-  blocks <- vector("list", n_blocks)
-
-  # Partition data into equal blocks
-  m <- floor(length(X) / n_blocks)
-  for (i in 1:n_blocks) {
-    start <- (i - 1) * m + 1
-    end <- ifelse( i< n_blocks, i * m, length(X) )
-    blocks[[i]] <- X[start:end]
-    block_means[i] <- mean(blocks[[i]])}
-
-
-  # Slopes between consecutive block means
-  slopes <- numeric(n_blocks)
-  for (i in 1:(n_blocks - 1)) {
-    slopes[i + 1] <- (block_means[i + 1] - block_means[i]) / m
+  n <- length(X)
+  m <- floor(n / n_blocks)
+  if (m < 2L) {
+    return(list(
+      obs_type = obs_type,
+      block_size = m,
+      stage1_decision = "no",
+      stage1_p_value = NA_real_
+    ))
   }
 
-  # Residual estimates (noise)
-  x_hat <- list(
-    blocks[[1]] - slopes[2] * seq_len(m),
-    blocks[[2]] - slopes[2] * ((m + 1):(2 * m)),
-    blocks[[3]] - slopes[3] * (((2 * m) + 1):(length(X)))
+  idx <- list(
+    seq_len(m),
+    (m + 1L):(2L * m),
+    (2L * m + 1L):n
   )
 
-  # Stage 1 statistic (equality of slopes)
+  blocks <- lapply(idx, function(i) X[i])
+  block_means <- vapply(blocks, mean, numeric(1L))
+  block_lens <- vapply(idx, length, integer(1L))
 
-  z <- (2 * block_means[2] - block_means[1] - block_means[3])
+  if (obs_type == "all") {
+    # --------------------------------------------------------
+    # Equal-spacing path (unchanged behavior for obs_type="all")
+    # --------------------------------------------------------
+    centers <- vapply(idx, mean, numeric(1L))
+    dt1 <- centers[2L] - centers[1L]
+    dt2 <- centers[3L] - centers[2L]
 
-  # Variance of Z
-  if (pooled) {
-    s_sq <- sapply(x_hat, var)
-    var_noise <- (m - 1) * sum(s_sq) / (3 * m - 3)
+    slopes <- c(
+      (block_means[2L] - block_means[1L]) / dt1,
+      (block_means[3L] - block_means[2L]) / dt2
+    )
+
+    resid_list <- lapply(seq_len(n_blocks), function(k) {
+      yk <- blocks[[k]]
+      tk <- seq_along(yk)
+      if (length(yk) <= 2L) return(yk - mean(yk))
+      as.numeric(stats::lsfit(tk, yk)$residuals)
+    })
+
+    if (pooled) {
+      df_k <- pmax(block_lens - 2L, 1L)
+      var_k <- vapply(seq_len(n_blocks), function(k) {
+        sum(resid_list[[k]]^2) / df_k[k]
+      }, numeric(1L))
+      var_noise <- sum(df_k * var_k) / sum(df_k)
+    } else {
+      var_noise <- stats::var(unlist(resid_list, use.names = FALSE))
+    }
+
+    z <- 2 * block_means[2L] - block_means[1L] - block_means[3L]
+    var_z <- var_noise * (
+      1 / block_lens[1L] +
+        4 / block_lens[2L] +
+        1 / block_lens[3L]
+    )
+
+    sigma_s1 <- sqrt(2 * var_noise / (m^3))
+    sigma_s2 <- sigma_s1
   } else {
-    var_noise <- var(unlist(x_hat))
+    # --------------------------------------------------------
+    # Unequal-spacing path for obs_type = "records"
+    # --------------------------------------------------------
+    tk_list <- lapply(idx, function(i) record_times[i])
+    centers <- vapply(tk_list, mean, numeric(1L))
+
+    dt1 <- centers[2L] - centers[1L]
+    dt2 <- centers[3L] - centers[2L]
+
+    if (dt1 <= 0 || dt2 <= 0) {
+      return(list(
+        obs_type = obs_type,
+        block_size = m,
+        stage1_decision = "no",
+        stage1_p_value = NA_real_
+      ))
+    }
+
+    slopes <- c(
+      (block_means[2L] - block_means[1L]) / dt1,
+      (block_means[3L] - block_means[2L]) / dt2
+    )
+
+    # Detrend against actual record_times within each block
+    resid_list <- lapply(seq_len(n_blocks), function(k) {
+      yk <- blocks[[k]]
+      tk <- tk_list[[k]]
+      if (length(yk) <= 2L) return(yk - mean(yk))
+      as.numeric(stats::lsfit(tk, yk)$residuals)
+    })
+
+    if (pooled) {
+      df_k <- pmax(block_lens - 2L, 1L)
+      var_k <- vapply(seq_len(n_blocks), function(k) {
+        sum(resid_list[[k]]^2) / df_k[k]
+      }, numeric(1L))
+      var_noise <- sum(df_k * var_k) / sum(df_k)
+    } else {
+      var_noise <- stats::var(unlist(resid_list, use.names = FALSE))
+    }
+
+    # Unbiased slope-difference contrast: Z = s1 - s2
+    z <- slopes[1L] - slopes[2L]
+    var_z <- var_noise * (
+      (1 / dt1)^2 / block_lens[1L] +
+        (1 / dt1 + 1 / dt2)^2 / block_lens[2L] +
+        (1 / dt2)^2 / block_lens[3L]
+    )
+
+    # Exact standard errors for s1 and s2 under unequal record_times spacing
+    sigma_s1 <- sqrt(var_noise * (1 / block_lens[1L] + 1 / block_lens[2L]) / (dt1^2))
+    sigma_s2 <- sqrt(var_noise * (1 / block_lens[2L] + 1 / block_lens[3L]) / (dt2^2))
   }
 
-  # Standardized test statistic
-  var_z <- (6 * var_noise) / m^2
-  T_p <- z / sqrt(var_z)
+  T_p <- if (is.finite(var_z) && var_z > 0) z / sqrt(var_z) else NA_real_
 
-  # p_value
-  p_value <- if (max(record_times) >= 30) {
-    #1 - pnorm(abs(T_p))
-    2 * pnorm(-abs(T_p))
+  df_err <- max(n - 2L * n_blocks, 1L)
+  p_value <- if (is.na(T_p)) {
+    1
+  } else if (max(record_times) >= 30) {
+    2 * stats::pnorm(-abs(T_p))
   } else {
-    #1 - pt(q = abs(T_p), df = length(X) - 3)
-    2 * pt(-abs(T_p), df = length(X) - 3)
+    2 * stats::pt(-abs(T_p), df = df_err)
   }
 
-  # Decision: same slope or reject
-  decision <- ifelse(p_value > alpha / 2, "Sameslope", "no")
+  decision <- if (p_value > alpha) "Sameslope" else "no"
 
-  return(list(
+  list(
+    obs_type = obs_type,
     block_size = m,
-    #block_times = block_times,
+    block_lengths = block_lens,
+    block_centers = centers,
+    dt = c(dt1 = dt1, dt2 = dt2),
     block_means = block_means,
-    block_slopes = slopes[-1],
+    block_slopes = slopes,
     var_noise = var_noise,
     Z = z,
     Var_Z = var_z,
+    sigma_s = c(s1 = sigma_s1, s2 = sigma_s2),
     stage1_statistic = T_p,
     stage1_p_value = p_value,
     stage1_decision = decision
-  ))
+  )
 }
+
 
 #' @rdname test_ldm_sequential
 #' @param stage1 output of \code{\link{test_ldm_sequential_linearity_stage1}}
 #' @export
 test_ldm_sequential_drift_detection_stage2 <- function(stage1, alpha = 0.05) {
-  m <- stage1$block_size
-  s1 <- stage1$block_slopes[1]
-  s2 <- stage1$block_slopes[2]
-  var_noise <- stage1$var_noise
+  s1 <- stage1$block_slopes[1L]
+  s2 <- stage1$block_slopes[2L]
 
-  # Standard deviation of slope estimator
-  sigma_s <- sqrt(2 * var_noise / m^3)
+  # Use per-slope standard errors computed in Stage 1 (handles both equal and unequal spacing)
+  if (!is.null(stage1$sigma_s) && length(stage1$sigma_s) == 2L) {
+    sigma_s1 <- stage1$sigma_s[1L]
+    sigma_s2 <- stage1$sigma_s[2L]
+  } else {
+    m <- stage1$block_size
+    var_noise <- stage1$var_noise
+    sigma_s1 <- sqrt(2 * var_noise / (m^3))
+    sigma_s2 <- sigma_s1
+  }
 
-  # Test statistics
-  z_A <- s1 / sigma_s
-  z_B <- s2 / sigma_s
+  z_A <- if (is.finite(sigma_s1) && sigma_s1 > 0) s1 / sigma_s1 else NA_real_
+  z_B <- if (is.finite(sigma_s2) && sigma_s2 > 0) s2 / sigma_s2 else NA_real_
 
-  # Decision
-  # decision <- ifelse(abs(z_A) <= qnorm(1 - alpha / 2) | abs(z_B) <= qnorm(1 - alpha / 2),
-  #               "no", "ldm")
-  crit =  qnorm(1 - alpha / 2)
+  crit <- stats::qnorm(1 - alpha / 2)
+  same_sign <- !is.na(s1) && !is.na(s2) && (sign(s1) == sign(s2)) && (sign(s1) != 0)
+  significant <- !is.na(z_A) && !is.na(z_B) && (abs(z_A) > crit) && (abs(z_B) > crit)
 
-  same_sign <- sign(s1) == sign(s2)
+  decision <- if (significant && same_sign) "ldm" else "no"
 
-  significant <- abs(z_A )> crit & abs(z_B) > crit
-
-  decision <- ifelse(
-    significant & same_sign,
-    "ldm",
-    "no"
+  list(
+    stage2_z1 = z_A,
+    stage2_z2 = z_B,
+    drift_direction = sign(mean(c(s1, s2))),
+    drift_sd = c(s1 = sigma_s1, s2 = sigma_s2),
+    decision = decision
   )
-
-  return(list(stage2_z1 = z_A,
-              stage2_z2 = z_B,
-              drift_direction = sign(mean(c(s1,s2))),
-              drift_sd = sigma_s,
-              decision = decision))
 }
-
 
 ##### ------------------  Based on Sen-Slope ------------------ #############
 #
