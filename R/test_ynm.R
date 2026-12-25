@@ -477,6 +477,9 @@ test_ynm_chisq <- function(X,
 #' @param X A numeric vector (time series).
 #' @param gamma Optional. The power parameter of the YNM-Nevzorov Model. If not provided, it will be estimated.
 #' @param alpha Significance level (default = 0.05).
+#' @param obs_type String. "all" or "records" depending on the series provided.
+#' @param record_times (Default = NA) record times in case obs_type = "records"
+#' @param T_value integer, Original series length.
 #' @param approximate if approximate estimation of gamma using MLE and approximate variance (default = FALSE).
 #'
 #' @return A list with:
@@ -489,14 +492,19 @@ test_ynm_chisq <- function(X,
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' set.seed(123)
 #'
 #' x <- ldm_series(T=50, theta=0.5, dist="gumbel", location=0, scale=1)
 #'
-#' test_ynm_rec_count(x)
+#' test_ynm_rec_count(x, obs_type = "all", T_value = 50)
 #'
 #' # $rec_count
 #' # [1] 22
+#'
+#' #$approximate
+#' #[1] FALSE
+#'
 #' #  $gamma_hat
 #' #  [1] 1.75
 #
@@ -520,25 +528,28 @@ test_ynm_chisq <- function(X,
 #' #  [1] "ynm"
 #'
 #' y= VGAM::rgumbel(50,0,1)
-#' test_ynm_rec_count(y)
+#' test_ynm_rec_count(X= rec_values(y), record_times = rec_times(y), obs_type = "records", T_value = 50)
 #'
 #' # $rec_count
-#' #  [1] 5
+#' #  [1] 4
+#'
+#' # $approximate
+#' # [1] FALSE
 #'
 #' #  $gamma_hat
-#' #  [1] 1.03
+#' #  [1] 1.034625
 #'
 #' #  $gamma_variance
-#' #  [1] 0.003182544
+#' #  [1] 0.003207244
 #'
 #' #  $gamma_source
 #' #  [1] "estimated"
 #'
 #' #  $z_gamma
-#' #  [1] 0.5317825
+#' #  [1] 0.61139
 #'
 #' #  $p_value_gamma
-#' #  [1] 0.5948766
+#' #  [1] 0.5409414
 #'
 #' #  $critical_bounds
 #' #  lower_bound upper_bound
@@ -546,10 +557,23 @@ test_ynm_chisq <- function(X,
 #'
 #' #  $decision
 #' #  [1] "no"
+#' }
 #' @export
-test_ynm_rec_count <- function(X, gamma = NULL, alpha = 0.05, approximate = FALSE) {
+test_ynm_rec_count <- function(X,
+                               obs_type = c("all", "records"),
+                               record_times = NULL,
+                               T_value,
+                               gamma = NULL,
+                               alpha = 0.05,
+                               approximate = FALSE) {
 
-  n <- length(X)
+  obs_type <- match.arg(obs_type)
+  if(obs_type == "records"){
+    n <- T_value
+  } else{
+    n = length(X)
+    record_times = rec_times(X)
+  }
 
   obs <- rec_count(X)
 
@@ -564,7 +588,10 @@ test_ynm_rec_count <- function(X, gamma = NULL, alpha = 0.05, approximate = FALS
       approximate = approximate,
       min = 1.01,
       max = 5,
-      step = 0.01
+      step = 0.01,
+      obs_type = obs_type,
+      record_times = record_times,
+      T = T_value
     )
 
     gamma_hat <- est$param
@@ -623,7 +650,7 @@ test_ynm_rec_count <- function(X, gamma = NULL, alpha = 0.05, approximate = FALS
 
   # --- Fallback to exact quantiles ---
   bounds <- rec_count_bounds(
-    T = n,
+    T = T_value,
     model = "ynm",
     gamma = gamma_hat,
     alpha = alpha
