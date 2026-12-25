@@ -63,7 +63,7 @@
 #' }
 #'
 #' @param X Numeric vector of observations.
-#'
+#' @param T_value integer. Original series length. (Optional)
 #' @param alpha Significance level.
 #' Default is \code{0.05}.
 #'
@@ -103,6 +103,8 @@
 #' set.seed(123)
 #' x <- rnorm(100)
 #' test_iid_rec_count(x)
+#' # equivalant to
+#' test_iid_rec_count(rec_values(x), T_value = 100)
 #'
 #' # $rec_count
 #' # [1] 7
@@ -117,9 +119,12 @@
 #' # [1] "iid"
 #'
 #' @export
-test_iid_rec_count <- function(X, alpha = 0.05) {
+test_iid_rec_count <- function(X, alpha = 0.05, T_value = NULL) {
 
-  T <- length(X)
+  if(is.null(T_value)){
+    T <- length(X)
+  } else{
+    T = T_value}
 
   n_records <- rec_count(X)
 
