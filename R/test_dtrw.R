@@ -449,6 +449,7 @@ test_dtrw_increment = function(X,alpha=0.05, method="Bonf"){
 #' }
 #'
 #' @param X Numeric vector representing the observed series.
+#' @param T_value integer. Original series length. Optional. Takes the number of values in supplied series X if not supplied.
 #' @param alpha Numeric, significance level (default = 0.05).
 #' @param approximate Logical, if \code{TRUE} use the asymptotic normal approximation
 #'   (default = \code{FALSE} for the exact quantile test).
@@ -463,6 +464,10 @@ test_dtrw_increment = function(X,alpha=0.05, method="Bonf"){
 #'
 #' \item{rec_count}{
 #' Observed number of records.
+#' }
+#'
+#' \item{T_value}{
+#' Series Length used
 #' }
 #'
 #' \item{stat}{
@@ -511,15 +516,20 @@ test_dtrw_increment = function(X,alpha=0.05, method="Bonf"){
 #'
 #' # Asymptotic normal approximation
 #' test_dtrw_rec_count(X, alpha = 0.05, approximate = TRUE)
-#'
+#' #Equivalent to
+#' test_dtrw_rec_count(rec_values(X), T_value = 100 , alpha = 0.05, approximate = TRUE)
 #' @export
-test_dtrw_rec_count <- function(X, alpha = 0.05, approximate = FALSE, one.sided = FALSE) {
+test_dtrw_rec_count <- function(X, T_value = NULL, alpha = 0.05, approximate = FALSE, one.sided = FALSE) {
+
+  if(is.null(T_value)){
+    T_value = length(X)
+  }
 
   obs <- rec_count(X)
 
   if (!approximate) { # exact
 
-    bounds <- rec_count_bounds(alpha = alpha, model = "dtrw", T = length(X), approximate = approximate)
+    bounds <- rec_count_bounds(alpha = alpha, model = "dtrw", T = T_value, approximate = approximate)
     z_theo = c("lower_bound" = bounds$lower_bound, "upper_bounds" = bounds$upper_bound)
 
     if (!one.sided) {
@@ -532,7 +542,7 @@ test_dtrw_rec_count <- function(X, alpha = 0.05, approximate = FALSE, one.sided 
 
   } else {
 
-    z_obs <- (obs - rec_count_stats("dtrw", stat="mean", T=length(X), approximate=TRUE) )/ sqrt(rec_count_stats("dtrw", stat="var", T=length(X), approximate=TRUE))
+    z_obs <- (obs - rec_count_stats("dtrw", stat="mean", T=T_value, approximate=TRUE) )/ sqrt(rec_count_stats("dtrw", stat="var", T=T_value, approximate=TRUE))
 
     if (!one.sided) {
       decision <- ifelse(abs(z_obs) <= qnorm(1 - alpha / 2), "dtrw", "no")
@@ -549,6 +559,7 @@ test_dtrw_rec_count <- function(X, alpha = 0.05, approximate = FALSE, one.sided 
     list(
     method = ifelse(approximate, "asymptotic", "exact"),
     rec_count = obs,
+    T_value = T_value,
     stat = ifelse(approximate, z_obs, NA),
     critical_bounds = ifelse(approximate, NA, list(z_theo)),
     p_value = ifelse(approximate, p_value, NA),
