@@ -4,7 +4,20 @@
 \alias{test_ldm_rec_count}
 \title{Hypothesis Test for Number of Records under LDM and Gumbel underlying distribution}
 \usage{
-test_ldm_rec_count(X, alpha = 0.05)
+test_ldm_rec_count(
+  X,
+  alpha = 0.05,
+  T_value = NULL,
+  obs_type = c("all", "records"),
+  record_times = NULL,
+  assumption = c("gumbel", "semiparametric"),
+  scale = 1,
+  min = 1e-04,
+  max = 5,
+  step = 0.01,
+  n_boot = 500,
+  seed = NULL
+)
 }
 \arguments{
 \item{X}{Numeric vector of observations.}
@@ -97,10 +110,142 @@ falls inside the corresponding acceptance interval.
 }
 }
 \examples{
-set.seed(123)
+\dontrun{
+#' set.seed(123)
 X <- rnorm(50, mean = 0.2 * (1:50))  # Linear drift
 
-test_ldm_rec_count(X, alpha = 0.05)
+# A. Complete time series, Gumbel assumption
+test_ldm_rec_count(
+ X = X,
+ obs_type = "all",
+ assumption = "gumbel",
+ alpha = 0.05
+ )
+
+# $record_count
+# [1] 13
+#
+# $theta_hat
+# [1] 0.252318
+#
+# $var_theta_hat
+# [1] 0.006954252
+#
+# $z_theo
+# [1] 3.02568
+#
+# $drift_detected
+# [1] TRUE
+#
+# $critical_bounds
+# lower_bound upper_bound
+# 7          19
+#
+# $decision
+# [1] "ldm"
+#
+# $estimation_method
+# [1] "gumbel_indicator_mle"
+#
+# $assumption
+# [1] "gumbel"
+#
+# $obs_type
+# [1] "all"
+#
+# $T
+# [1] 50
+#
+# $boundary
+# [1] "interior"
+test_ldm_rec_count(
+ X = rec_values(X),
+ record_times = rec_times(X),
+ T_value = 50,
+ obs_type = "records",
+ assumption = "gumbel"
+)
+# $record_count
+# [1] 13
+#
+# $theta_hat
+# [1] 0.252318
+#
+# $var_theta_hat
+# [1] 0.006954252
+#
+# $z_theo
+# [1] 3.02568
+#
+# $drift_detected
+# [1] TRUE
+#
+# $critical_bounds
+# lower_bound upper_bound
+# 7          19
+#
+# $decision
+# [1] "ldm"
+#
+# $estimation_method
+# [1] "gumbel_indicator_mle"
+#
+# $assumption
+# [1] "gumbel"
+#
+# $obs_type
+# [1] "records"
+#
+# $T
+# [1] 50
+#
+# $boundary
+# [1] "interior"
+# C. Complete time series, without Gumbel assumption
+test_ldm_rec_count(
+ X = X,
+ obs_type = "all",
+ assumption = "semiparametric",
+ n_boot = 1000,
+ seed = 123
+)
+# $record_count
+# [1] 13
+#
+# $theta_hat
+# [1] 0.2123922
+#
+# $var_theta_hat
+# [1] 0.0001055478
+#
+# $z_theo
+# [1] 20.67349
+#
+# $drift_detected
+# [1] TRUE
+#
+# $critical_bounds
+# lower_bound upper_bound
+# 6          17
+#
+# $decision
+# [1] "ldm"
+#
+# $estimation_method
+# [1] "theil_sen_residual_bootstrap"
+#
+# $assumption
+# [1] "semiparametric"
+#
+# $obs_type
+# [1] "all"
+#
+# $T
+# [1] 50
+#
+# $boundary
+# [1] NA
+}
 }
 \seealso{
 \code{\link{estimate_ldm_mle_indicator}},

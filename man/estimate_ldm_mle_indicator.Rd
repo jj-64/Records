@@ -10,7 +10,13 @@ estimate_ldm_mle_indicator(
   scale = 1,
   min = 1e-04,
   max = 5,
-  step = 0.01
+  step = 0.01,
+  obs_type = c("all", "records"),
+  record_times = NULL,
+  T_value = NULL,
+  assumption = c("gumbel", "semiparametric"),
+  n_boot = 500,
+  seed = NULL
 )
 }
 \arguments{
@@ -25,6 +31,23 @@ estimate_ldm_mle_indicator(
 \item{max}{Upper bound for θ grid search space. Default = 5.}
 
 \item{step}{Search grid step size (default = 0.01).}
+
+\item{obs_type}{String. "all" if data provided is the whole series \eqn{X_t} or
+"records" if the underlying series is \eqn{R_n}. In this case, the parameter
+record_times must be provided.}
+
+\item{record_times}{Numeric vector of the occurence times of records. (Default is NULL).
+Forced in case "obs_type" = "records"}
+
+\item{T_value}{numerical, default is NULL. Original series length. must be supplied when
+"obs_type" = "records"}
+
+\item{assumption}{String. "gumbel" if using the MLE expression under Gumbel Assumption or "semiparametric"
+to use robust Theil–Sen slope estimation from the complete series, with bootstrap variance.}
+
+\item{n_boot}{Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.}
+
+\item{seed}{Numerical. Default is NULL. Number of seed to use.}
 }
 \value{
 A list with:
@@ -47,19 +70,69 @@ where \eqn{z = e^{-\theta}}, \eqn{N} is the number of records, \eqn{T} the serie
 and \eqn{\delta_t} are the record indicator values.
 }
 \examples{
+\dontrun{
 Yt <- rnorm(25)
 Xt <- Yt + 0.2 * (1:25)
-rec_count(Xt)  # Number of records
-res <- estimate_ldm_mle_indicator(Xt, variance = TRUE, scale = 1)
-res$theta; res$variance
 
-estimate_ldm_mle_indicator (X = c(0.428,1.311,2.023,2.882,2.096,-0.197,
+Xt = c(0.428,1.311,2.023,2.882,2.096,-0.197,
 1.339,  1.748,1.418, 0.711, 1.999,3.598, 3.308, 3.942,2.025,3.282,4.043,
-0.492, 4.639, 1.408, 3.525, 5.398,  3.719, 3.741, 4.729))
+0.492, 4.639, 1.408, 3.525, 5.398,  3.719, 3.741, 4.729)
 
-# $theta
-# [1] 0.3301
+estimate_ldm_mle_indicator (Xt, obs_type = "all", assumption = "gumbel")
 
+# equivalent to
+estimate_ldm_mle_indicator (X = rec_values(Xt), record_times = rec_times(Xt),
+    obs_type = "records", T_value =25,  assumption = "gumbel")
+
+# $param
+# [1] 0.3278254
+#
 # $variance
-# [1] 0.02139224
+# [1] 0.02127071
+#
+# $method
+# [1] "gumbel_indicator_mle"
+#
+# $boundary
+# [1] "interior"
+#
+# $logLik
+# [1] -14.19133
+#
+# $T
+# [1] 25
+#
+# $N
+# [1] 9
+#
+# $record_times
+# [1]  1  2  3  4 12 14 17 19 22
+
+# Semi-Paramteric
+estimate_ldm_mle_indicator (X = Xt, obs_type = "all", T_value =25,  assumption = "semiparametric")
+
+# $param
+# [1] 0.1436884
+#
+# $variance
+# [1] 0.0006714251
+#
+# $method
+# [1] "theil_sen_residual_bootstrap"
+#
+# $boundary
+# [1] NA
+#
+# $logLik
+# [1] NA
+#
+# $T
+# [1] 25
+#
+# $N
+# [1] 9
+#
+# $record_times
+# [1]  1  2  3  4 12 14 17 19 22
+}
 }
