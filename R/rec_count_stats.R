@@ -550,19 +550,238 @@ stirling_second_kind_ldm = function(T,theta,scale=1){  ## compute stirling numbe
 #'
 #' rec_count_dist_ldm(m=5,T=25, theta=0.5, s = stirling_second_kind_ldm(T=25,theta=0.5,scale=1))
 #' # 0.006915892
-rec_count_dist_ldm = function(m,T,theta,scale=1,s=NA){  ## number of m, T, theta and Stirling matrix
+rec_count_dist_ldm <- function(
+    m,
+    T,
+    theta,
+    scale = 1,
+    distribution = c(
+      "gumbel",
+      "weibull",
+      "frechet",
+      "normal",
+      "student",
+      "reverse_weibull"
+    ),
+    shape = 2,
+    df = 5,
+    n_sim = 100000,
+    seed = NULL,
+    s = NULL,
+    method = c("auto", "analytical", "simulation")
+) {
 
-  u_t_LDM=function(t,theta,scale=1){
-    exp(-theta/scale) * (1-exp(-theta*t/scale)) / (1-exp(-theta/scale)) }
+  distribution <- match.arg(distribution)
+  method <- match.arg(method)
 
-  ## compute stirling matrix
-  if(is.na(s)[1] == TRUE) {
-    s=stirling_second_kind_ldm(T=T,theta=theta,scale=scale)}
+  # ============================================================
+  # 1. Input validation
+  # ============================================================
 
-  p=(prod(u_t_LDM(t=1:T,theta=theta,scale=scale)))
+  if (!is.numeric(T) || length(T) != 1 ||
+      T < 1 || T != floor(T)) {
+    stop("T must be a positive integer.")
+  }
 
-  return(exp(-theta*T/scale) * s[T,m]/ p)
+  if (!is.numeric(m) || any(m < 1 | m > T) ||
+      any(m != floor(m))) {
+    stop("m must contain integers between 1 and T.")
+  }
+
+  if (!is.numeric(theta) || length(theta) != 1 ||
+      !is.finite(theta)) {
+    stop("theta must be finite.")
+  }
+
+  if (!is.numeric(scale) || length(scale) != 1 ||
+      !is.finite(scale) || scale <= 0) {
+    stop("scale must be positive.")
+  }
+
+  if (distribution %in%
+      c("weibull", "frechet", "reverse_weibull") &&
+      (!is.finite(shape) || shape <= 0)) {
+    stop("shape must be positive.")
+  }
+
+  if (distribution == "student" &&
+      (!is.finite(df) || df <= 0)) {
+    stop("df must be positive.")
+  }
+
+  # ============================================================
+  # 2. Select method
+  # ============================================================
+
+  if (method == "auto") {
+    method <- if (distribution == "gumbel") {
+      "analytical"
+    } else {
+      "simulation"
+    }
+  }
+
+  # ============================================================
+  # 3. Analytical Gumbel case
+  # ============================================================
+
+  if (method == "analytical") {
+
+    if (distribution != "gumbel") {
+      stop(
+        "Analytical Stirling-based formula is ",
+        "implemented only for Gumbel innovations."
+      )
+    }
+
+    if (theta <= 0) {
+      stop(
+        "The current analytical expression requires theta > 0. ",
+        "Use simulation for theta <= 0."
+      )
+    }
+
+    if (is.null(s)) {
+      s <- stirling_second_kind_ldm(
+        T = T,
+        theta = theta,
+        scale = scale
+      )
+    }
+
+    u_t_LDM <- function(t) {
+
+      z <- exp(-theta / scale)
+
+      z * (1 - z^t) / (1 - z)
+    }
+
+    p <- prod(
+      u_t_LDM(seq_len(T))
+    )
+
+    probabilities <- vapply(
+      m,
+      function(mm) {
+        exp(-theta * T / scale) *
+          s[T, mm] / p
+      },
+      numeric(1)
+    )
+
+    return(probabilities)
+  }
+
+  # ============================================================
+  # 4. Innovation generator
+  # ============================================================
+
+  generate_innovations <- function(n) {
+
+    switch(
+      distribution,
+
+      gumbel = {
+        -scale * log(-log(runif(n)))
+      },
+
+      weibull = {
+        stats::rweibull(
+          n,
+          shape = shape,
+          scale = scale
+        )
+      },
+
+      frechet = {
+        scale * (-log(runif(n)))^(-1 / shape)
+      },
+
+      normal = {
+        stats::rnorm(
+          n,
+          mean = 0,
+          sd = scale
+        )
+      },
+
+      student = {
+        scale * stats::rt(
+          n,
+          df = df
+        )
+      },
+
+      reverse_weibull = {
+        -stats::rweibull(
+          n,
+          shape = shape,
+          scale = scale
+        )
+      }
+    )
+  }
+
+  # ============================================================
+  # 5. Monte Carlo simulation
+  # ============================================================
+
+  if (!is.null(seed)) {
+    set.seed(seed)
+  }
+
+  if (!is.numeric(n_sim) || length(n_sim) != 1 ||
+      !is.finite(n_sim) || n_sim < 1 ||
+      n_sim != floor(n_sim)) {
+    stop("n_sim must be a positive integer.")
+  }
+
+  n_sim <- as.integer(n_sim)
+
+  counts <- integer(n_sim)
+
+  drift <- theta * seq_len(T)
+
+  for (i in seq_len(n_sim)) {
+
+    Y <- generate_innovations(T)
+
+    X <- Y + drift
+
+    # Upper record count
+    running_max <- cummax(X)
+
+    counts[i] <- 1L + sum(
+      X[-1] > running_max[-T]
+    )
+  }
+
+  # ============================================================
+  # 6. Estimate record-count probabilities
+  # ============================================================
+
+  frequencies <- tabulate(
+    counts,
+    nbins = T
+  )
+
+  probabilities <- frequencies / n_sim
+
+  probabilities[m]
 }
+# rec_count_dist_ldm = function(m,T,theta,scale=1,s=NA){  ## number of m, T, theta and Stirling matrix
+#
+#   u_t_LDM=function(t,theta,scale=1){
+#     exp(-theta/scale) * (1-exp(-theta*t/scale)) / (1-exp(-theta/scale)) }
+#
+#   ## compute stirling matrix
+#   if(is.na(s)[1] == TRUE) {
+#     s=stirling_second_kind_ldm(T=T,theta=theta,scale=scale)}
+#
+#   p=(prod(u_t_LDM(t=1:T,theta=theta,scale=scale)))
+#
+#   return(exp(-theta*T/scale) * s[T,m]/ p)
+# }
 
 ## YNM-Nevzorov -----------------
 
