@@ -249,6 +249,17 @@ estimate_ldm_moments_unbias <- function(X, variance = TRUE, scale = 1) {
 #' @param min Lower bound for θ grid search space. Default = 0.0001.
 #' @param max Upper bound for θ grid search space. Default = 5.
 #' @param step Search grid step size (default = 0.01).
+#' @param obs_type String. "all" if data provided is the whole series \eqn{X_t} or
+#' "records" if the underlying series is \eqn{R_n}. In this case, the parameter
+#'  record_times must be provided.
+#' @param record_times Numeric vector of the occurence times of records. (Default is NULL).
+#' Forced in case "obs_type" = "records"
+#' @param T_value numerical, default is NULL. Original series length. must be supplied when
+#' "obs_type" = "records"
+#' @param assumption String. "gumbel" if using the MLE expression under Gumbel Assumption or "semiparametric"
+#' to use robust Theil–Sen slope estimation from the complete series, with bootstrap variance.
+#' @param n_boot Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.
+#' @param seed Numerical. Default is NULL. Number of seed to use.
 #'
 #' @details
 #' The log-likelihood is:
@@ -268,73 +279,419 @@ estimate_ldm_moments_unbias <- function(X, variance = TRUE, scale = 1) {
 #'
 #' @export
 #' @examples
+#' \dontrun{
 #' Yt <- rnorm(25)
 #' Xt <- Yt + 0.2 * (1:25)
-#' rec_count(Xt)  # Number of records
-#' res <- estimate_ldm_mle_indicator(Xt, variance = TRUE, scale = 1)
-#' res$theta; res$variance
 #'
-#' estimate_ldm_mle_indicator (X = c(0.428,1.311,2.023,2.882,2.096,-0.197,
+#' Xt = c(0.428,1.311,2.023,2.882,2.096,-0.197,
 #' 1.339,  1.748,1.418, 0.711, 1.999,3.598, 3.308, 3.942,2.025,3.282,4.043,
-#' 0.492, 4.639, 1.408, 3.525, 5.398,  3.719, 3.741, 4.729))
+#' 0.492, 4.639, 1.408, 3.525, 5.398,  3.719, 3.741, 4.729)
 #'
-#' # $theta
-#' # [1] 0.3301
+#' estimate_ldm_mle_indicator (Xt, obs_type = "all", assumption = "gumbel")
 #'
+#' # equivalent to
+#' estimate_ldm_mle_indicator (X = rec_values(Xt), record_times = rec_times(Xt),
+#'     obs_type = "records", T_value =25,  assumption = "gumbel")
+#'
+#' # $param
+#' # [1] 0.3278254
+#' #
 #' # $variance
-#' # [1] 0.02139224
-estimate_ldm_mle_indicator <- function(X, variance = TRUE, scale = 1, min = 0.0001,
-                                       max = 5, step = 0.01) {
-  if (!is.numeric(X) || length(X) < 4)
-    stop("X must be a numeric vector with length > 4.")
-  if (scale <= 0)
-    stop("scale must be positive.")
+#' # [1] 0.02127071
+#' #
+#' # $method
+#' # [1] "gumbel_indicator_mle"
+#' #
+#' # $boundary
+#' # [1] "interior"
+#' #
+#' # $logLik
+#' # [1] -14.19133
+#' #
+#' # $T
+#' # [1] 25
+#' #
+#' # $N
+#' # [1] 9
+#' #
+#' # $record_times
+#' # [1]  1  2  3  4 12 14 17 19 22
+#'
+#' # Semi-Paramteric
+#' estimate_ldm_mle_indicator (X = Xt, obs_type = "all", T_value =25,  assumption = "semiparametric")
+#'
+#' # $param
+#' # [1] 0.1436884
+#' #
+#' # $variance
+#' # [1] 0.0006714251
+#' #
+#' # $method
+#' # [1] "theil_sen_residual_bootstrap"
+#' #
+#' # $boundary
+#' # [1] NA
+#' #
+#' # $logLik
+#' # [1] NA
+#' #
+#' # $T
+#' # [1] 25
+#' #
+#' # $N
+#' # [1] 9
+#' #
+#' # $record_times
+#' # [1]  1  2  3  4 12 14 17 19 22
+#' }
+estimate_ldm_mle_indicator <- function(
+    X,
+    variance = TRUE,
+    scale = 1,
+    min = 0.0001,
+    max = 5,
+    step = 0.01,
+    obs_type = c("all", "records"),
+    record_times = NULL,
+    T_value = NULL,
+    assumption = c("gumbel", "semiparametric"),
+    n_boot = 500,
+    seed = NULL
+) {
 
-  # --- Basic quantities ---
-  T <- length(X)
-  delta <- is_rec(X)        # Record indicator sequence
-  N <- rec_count(X)        # Total number of records
+  obs_type <- match.arg(obs_type)
+  assumption <- match.arg(assumption)
 
-  # --- Grid search for θ (vectorized, fast) ---
-  theta_grid <- seq(min, max, by = step)
-  z_grid <- exp(-theta_grid)
-
-  # Vectorized log-likelihood computation for each z
-  logL_values <- sapply(z_grid, function(z) {
-    term1 <- N * log(1 - z)
-    term2 <- (T - N) * log(z)
-    term3 <- -log(1 - z^T)
-    term4 <- -sum(delta[-1] * log(1 - z^(1:(T - 1))))
-    return(term1 + term2 + term3 + term4)
-  })
-
-  # Find MLE
-  theta_hat <- theta_grid[which.max(logL_values)]
-
-  # --- Compute variance if requested ---
-  var_out <- NA_real_
-  if (isTRUE(variance)) {
-    # Work in scaled parameterization
-    theta_scaled <- theta_hat / scale
-
-    # --- Terms for variance formula ---
-    a <- exp(-2 * theta_scaled) / (1 - exp(-theta_scaled))^2
-    b <- sum(rec_rate_ldm(theta = theta_scaled, t = 1:T, scale = 1))
-
-    cc <- T * exp(-T * theta_scaled) * (T + exp(-T * theta_scaled) - 1) /
-      (1 - exp(-T * theta_scaled))^2
-
-    # Function d(t, θ)
-    d_t <- (2:T - 1) * exp(-theta_scaled * (2:T - 1)) *
-      ((2:T - 2) + exp(-theta_scaled * (2:T - 1))) *
-      rec_rate_ldm(theta = theta_scaled, t = 2:T, scale = 1) /
-      (1 - exp(-theta_scaled * (2:T - 1)))^2
-
-    dd <- sum(d_t)
-
-    var_out <- (a * b + T - b - cc - dd)^(-1)
+  if (!is.numeric(X) || length(X) < 2 ||
+      any(!is.finite(X))) {
+    stop("X must contain at least two finite numeric observations.")
   }
 
-  return(list(param = theta_hat, variance = var_out))
+  if (!is.numeric(scale) || length(scale) != 1L ||
+      !is.finite(scale) || scale <= 0) {
+    stop("scale must be positive.")
+  }
+
+  if (!is.numeric(min) || !is.numeric(max) ||
+      length(min) != 1L || length(max) != 1L ||
+      !is.finite(min) || !is.finite(max) ||
+      min < 0 || max <= min) {
+    stop("Require 0 <= min < max.")
+  }
+
+  if (!is.numeric(step) || length(step) != 1L ||
+      !is.finite(step) || step <= 0) {
+    stop("step must be positive.")
+  }
+
+  # ___________________________________________________________
+  # 1. Construct record indicators
+  # ___________________________________________________________
+
+  if (obs_type == "all") {
+
+    T <- length(X)
+
+    delta <- as.integer(is_rec(X))
+
+    if (length(delta) != T ||
+        anyNA(delta) ||
+        any(!delta %in% 0:1)) {
+      stop("is_rec(X) must return a binary vector of length T.")
+    }
+
+    record_times <- which(delta == 1L)
+
+  } else {
+
+    if (is.null(record_times) || is.null(T_value)) {
+      stop(
+        "record_times and T_value are required ",
+        "when obs_type = 'records'."
+      )
+    }
+
+    T <- T_value
+
+    if (!is.numeric(T) || length(T) != 1L ||
+        !is.finite(T) || T != floor(T) ||
+        T < 2) {
+      stop("T_value must be an integer >= 2.")
+    }
+
+    if (!is.numeric(record_times) ||
+        length(record_times) != length(X) ||
+        any(!is.finite(record_times)) ||
+        any(record_times != floor(record_times)) ||
+        any(record_times < 1) ||
+        any(record_times > T) ||
+        is.unsorted(record_times, strictly = TRUE) ||
+        record_times[1] != 1) {
+      stop(
+        "record_times must be strictly increasing integers ",
+        "starting at 1 and not exceeding T_value."
+      )
+    }
+
+    delta <- integer(T)
+    delta[record_times] <- 1L
+  }
+
+  N <- sum(delta)
+
+  if (T < 4) {
+    stop("The original series must contain at least 4 observations.")
+  }
+
+  # ___________________________________________________________
+  # 2. Gumbel record-indicator MLE
+  # ___________________________________________________________
+
+  if (assumption == "gumbel") {
+
+    # theta is in the original observation scale.
+    # eta = theta / scale is the standardized drift.
+
+    logLik <- function(theta) {
+
+      eta <- theta / scale
+
+      if (!is.finite(eta) || eta < 0)
+        return(-Inf)
+
+      k_rec <- record_times[record_times >= 2]
+
+      # Continuous limit at theta = 0
+      if (eta == 0) {
+        return(-sum(log(k_rec)))
+      }
+
+      logz <- -eta
+
+      log_one_minus_power <- function(k) {
+        log(-expm1(k * logz))
+      }
+
+      N * log(-expm1(logz)) +
+        (T - N) * logz -
+        log_one_minus_power(T) -
+        sum(log_one_minus_power(k_rec - 1))
+    }
+
+    opt <- optimize(
+      f = logLik,
+      interval = c(min, max),
+      maximum = TRUE,
+      tol = step
+    )
+
+    candidates <- c(min, opt$maximum, max)
+
+    ll <- vapply(
+      candidates,
+      logLik,
+      numeric(1)
+    )
+
+    theta_hat <- candidates[which.max(ll)]
+
+    boundary <- if (theta_hat == min) {
+      "lower"
+    } else if (theta_hat == max) {
+      "upper"
+    } else {
+      "interior"
+    }
+
+    var_out <- NA_real_
+
+    if (isTRUE(variance) && boundary == "interior") {
+
+      # Expected Fisher information in standardized theta.
+      eta <- theta_hat / scale
+
+      a <- exp(-2 * eta) /
+        (-expm1(-eta))^2
+
+      b <- sum(
+        rec_rate_ldm(
+          theta = eta,
+          t = seq_len(T),
+          scale = 1
+        )
+      )
+
+      zT <- exp(-T * eta)
+
+      cc <- T * zT * (T + zT - 1) /
+        (-expm1(-T * eta))^2
+
+      k <- seq.int(2L, T)
+
+      zk <- exp(-eta * (k - 1))
+
+      d_t <- (k - 1) * zk *
+        ((k - 2) + zk) *
+        rec_rate_ldm(
+          theta = eta,
+          t = k,
+          scale = 1
+        ) /
+        (-expm1(-eta * (k - 1)))^2
+
+      information <- a * b + T - b - cc - sum(d_t)
+
+      if (is.finite(information) && information > 0) {
+        # Transform variance back to the original theta scale
+        var_out <- scale^2 / information
+      }
+    }
+
+    return(list(
+      param = theta_hat,
+      variance = var_out,
+      method = "gumbel_indicator_mle",
+      boundary = boundary,
+      logLik = max(ll),
+      T = T,
+      N = N,
+      record_times = record_times
+    ))
+  }
+
+  # ___________________________________________________________
+  # 3. Semiparametric estimator
+  # ___________________________________________________________
+
+  # This method uses the complete observations.
+  # Record values alone do not generally identify
+  # the physical drift without additional assumptions.
+
+  if (obs_type == "records") {
+    stop(
+      "The semiparametric drift estimator requires the complete ",
+      "series (obs_type = 'all'). With record-only data, ",
+      "use assumption = 'gumbel' or a record-time trend test."
+    )
+  }
+
+  if (!is.numeric(n_boot) || length(n_boot) != 1L ||
+      !is.finite(n_boot) || n_boot < 2 ||
+      n_boot != floor(n_boot)) {
+    stop("n_boot must be an integer >= 2.")
+  }
+
+  # Model: X_t = intercept + theta*t + epsilon_t
+  # Theil-Sen slope estimator
+
+  time <- seq_len(T)
+
+  slope_fun <- function(y) {
+
+    pair <- utils::combn(seq_along(y), 2)
+
+    slopes <- (
+      y[pair[2, ]] - y[pair[1, ]]
+    ) / (
+      pair[2, ] - pair[1, ]
+    )
+
+    median(slopes)
+  }
+
+  theta_hat <- slope_fun(X)
+
+  var_out <- NA_real_
+
+  if (isTRUE(variance)) {
+
+    if (!is.null(seed))
+      set.seed(seed)
+
+    intercept_hat <- median(X - theta_hat * time)
+
+    residuals <- X - intercept_hat - theta_hat * time
+
+    boot_theta <- replicate(n_boot, {
+
+      # Residual bootstrap under iid innovations
+      e_boot <- sample(
+        residuals,
+        size = T,
+        replace = TRUE
+      )
+
+      X_boot <- intercept_hat + theta_hat * time + e_boot
+
+      slope_fun(X_boot)
+    })
+
+    var_out <- stats::var(boot_theta)
+  }
+
+  list(
+    param = theta_hat,
+    variance = var_out,
+    method = "theil_sen_residual_bootstrap",
+    boundary = NA_character_,
+    logLik = NA_real_,
+    T = T,
+    N = N,
+    record_times = record_times
+  )
 }
+# estimate_ldm_mle_indicator <- function(X, variance = TRUE, scale = 1, min = 0.0001,
+#                                        max = 5, step = 0.01) {
+#   if (!is.numeric(X) || length(X) < 4)
+#     stop("X must be a numeric vector with length > 4.")
+#   if (scale <= 0)
+#     stop("scale must be positive.")
+#
+#   # --- Basic quantities ---
+#   T <- length(X)
+#   delta <- is_rec(X)        # Record indicator sequence
+#   N <- rec_count(X)        # Total number of records
+#
+#   # --- Grid search for θ (vectorized, fast) ---
+#   theta_grid <- seq(min, max, by = step)
+#   z_grid <- exp(-theta_grid)
+#
+#   # Vectorized log-likelihood computation for each z
+#   logL_values <- sapply(z_grid, function(z) {
+#     term1 <- N * log(1 - z)
+#     term2 <- (T - N) * log(z)
+#     term3 <- -log(1 - z^T)
+#     term4 <- -sum(delta[-1] * log(1 - z^(1:(T - 1))))
+#     return(term1 + term2 + term3 + term4)
+#   })
+#
+#   # Find MLE
+#   theta_hat <- theta_grid[which.max(logL_values)]
+#
+#   # --- Compute variance if requested ---
+#   var_out <- NA_real_
+#   if (isTRUE(variance)) {
+#     # Work in scaled parameterization
+#     theta_scaled <- theta_hat / scale
+#
+#     # --- Terms for variance formula ---
+#     a <- exp(-2 * theta_scaled) / (1 - exp(-theta_scaled))^2
+#     b <- sum(rec_rate_ldm(theta = theta_scaled, t = 1:T, scale = 1))
+#
+#     cc <- T * exp(-T * theta_scaled) * (T + exp(-T * theta_scaled) - 1) /
+#       (1 - exp(-T * theta_scaled))^2
+#
+#     # Function d(t, θ)
+#     d_t <- (2:T - 1) * exp(-theta_scaled * (2:T - 1)) *
+#       ((2:T - 2) + exp(-theta_scaled * (2:T - 1))) *
+#       rec_rate_ldm(theta = theta_scaled, t = 2:T, scale = 1) /
+#       (1 - exp(-theta_scaled * (2:T - 1)))^2
+#
+#     dd <- sum(d_t)
+#
+#     var_out <- (a * b + T - b - cc - dd)^(-1)
+#   }
+#
+#   return(list(param = theta_hat, variance = var_out))
+# }
 
