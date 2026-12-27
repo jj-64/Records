@@ -83,7 +83,8 @@ estimate_model_param <- function(X, method = c("moments","mle_indicator"),
       est = estimate_ldm_moments_unbias(X, variance = variance, scale=args$scale)
 
     } else if (method == "mle_indicator") {
-      est = estimate_ldm_mle_indicator(X, variance = variance, min = args$min, max=args$max, step=args$step, scale = args$scale)
+      est = estimate_ldm_mle_indicator(X, variance = variance, min = args$min, max=args$max, step=args$step, scale = args$scale,
+                                       obs_type = "records", assumption = args$assumption)
 
     }
   } else if(model == "ynm"){
