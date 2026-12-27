@@ -13,7 +13,7 @@ rec_count_dist_ldm(
     "reverse_weibull"),
   shape = 2,
   df = 5,
-  n_sim = 1e+05,
+  n_sim = 1000,
   seed = NULL,
   s = NULL,
   method = c("auto", "analytical", "simulation")
@@ -49,7 +49,7 @@ of the Student-t distribution. Default is \code{5}.}
 
 \item{n_sim}{Positive integer specifying the number of Monte Carlo
 simulations used to estimate the record-count distribution.
-Default is \code{100000}.
+Default is \code{1000}.
 Ignored when the analytical method is selected.}
 
 \item{seed}{Optional integer specifying the random seed for
@@ -247,6 +247,7 @@ rec_count_dist_ldm(
   seed = 123
 )
 
+# Compare Distributions
 T <- 50
 theta <- 0.1
 
@@ -268,7 +269,7 @@ probabilities <- lapply(models, function(dist) {
     distribution = dist,
     shape = 2,
     df = 5,
-    n_sim = 100000,
+    n_sim = 1000,
     seed = 123
   )
 })

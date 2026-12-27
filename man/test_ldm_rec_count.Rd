@@ -11,12 +11,16 @@ test_ldm_rec_count(
   obs_type = c("all", "records"),
   record_times = NULL,
   assumption = c("gumbel", "semiparametric"),
+  distribution = c("gumbel", "weibull", "frechet", "normal", "student",
+    "reverse_weibull"),
   scale = 1,
+  shape = 1,
   min = 1e-04,
   max = 5,
   step = 0.01,
   n_boot = 500,
-  seed = NULL
+  seed = NULL,
+  n_sim = 1000
 )
 }
 \arguments{
@@ -24,6 +28,44 @@ test_ldm_rec_count(
 
 \item{alpha}{Significance level.
 Default is \code{0.05}.}
+
+\item{T_value}{Positive integer, optional specifying the length of the LDM process. Must be
+supplied when obs_type = "records"}
+
+\item{obs_type}{string, one of "records" or "all" (Default = "all")}
+
+\item{record_times}{Numeric vector containing the occurrence times
+of the records when \code{obs_type = "records"}.}
+
+\item{distribution}{Character string specifying the innovation
+distribution. One of \code{"gumbel"}, \code{"weibull"},
+\code{"frechet"}, \code{"normal"}, \code{"student"},
+or \code{"reverse_weibull"}.
+Default is \code{"gumbel"}.}
+
+\item{scale}{Positive numeric scalar specifying the innovation
+scale parameter. Default is \code{1}.
+For Normal innovations, this corresponds to the standard deviation.}
+
+\item{shape}{Positive numeric scalar specifying the shape parameter
+for Weibull, Frechet, and reverse-Weibull innovations.
+Default is \code{2}.}
+
+\item{min}{Lower bound for θ grid search space. Default = 0.0001.}
+
+\item{max}{Upper bound for θ grid search space. Default = 5.}
+
+\item{step}{Search grid step size (default = 0.01).}
+
+\item{n_boot}{Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.}
+
+\item{seed}{Optional integer specifying the random seed for
+reproducible Monte Carlo simulations. Default is \code{NULL}.}
+
+\item{n_sim}{Positive integer specifying the number of Monte Carlo
+simulations used to estimate the record-count distribution.
+Default is \code{1000}.
+Ignored when the analytical method is selected.}
 }
 \value{
 A list containing:

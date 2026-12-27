@@ -47,7 +47,8 @@ to use robust Theil–Sen slope estimation from the complete series, with bootst
 
 \item{n_boot}{Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.}
 
-\item{seed}{Numerical. Default is NULL. Number of seed to use.}
+\item{seed}{Optional integer specifying the random seed for
+reproducible Monte Carlo simulations. Default is \code{NULL}.}
 }
 \value{
 A list with:
