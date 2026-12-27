@@ -14,60 +14,181 @@ save_path ="inst/extdata/test_power_two_by_two/"
 # ______________________________________
 # Generic Simulation Function ----------
 # ______________________________________
+simulate_model <- function(param_values,          # vector of parameter values
+                           param_name,            # string: "gamma", "theta", "scale", ...
+                           T,                     # integer vector: length of the simulated series
+                           n_sim,                 # integer: number of simulations
+                           generator,             # function generating the series
+                           series_args = list(),  # generator args except param_name & n_arg
+                           test_fun,              # test function
+                           test_args = list(),    # extra args for test_fun
+                           n_arg = "T",           # "T" or "n"
+                           parallel = FALSE,      # FALSE = sequential, TRUE = PSOCK parallel
+                           workers = NULL,        # optional number of PSOCK workers
+                           seed = NULL,           # optional base seed for reproducibility
+                           source_files = NULL) { # project .R files to source on workers
 
-simulate_model <- function(param_values, ## vector of values of the parameter that we are simulating upon
-                           param_name, ## string: the parameter we are simulation upon "gamma", "theta", "scale"...
-                           T, ## integer: length of the simulated series
-                           n_sim,  ## integer: number of simulations
-                           generator, ## function:the function generating the series
-                           series_args=list(), ## arguments of the generator function other than "T" and the "param_name" we are simulating
-                           test_fun, ## function: test function
-                           test_args=list(),
-                           n_arg="T"){ # could be "T" or "n"
+  run_one_sim <- function(i, param_val, t_val, gen_fun, tst_fun, s_args, t_args, p_name, n_a) {
+    args <- s_args
+    args[[p_name]] <- param_val
+    args[[n_a]] <- t_val
 
-  results <- as.data.frame(matrix(0, nrow=length(param_values), ncol=length(T)+2))
-  results[,1] <- param_values
-  colnames(results) <- c(param_name, paste0("T_", T), "average")
+    x <- do.call(gen_fun, args)
 
-  for (k in seq_along(T)) {
-    for (j in seq_along(param_values)) {
-      dec <- rep(NA, n_sim)
-      for (i in 1:n_sim) {
-        # Build generator args
-        args <- series_args
-        args[[param_name]] <- param_values[j]
-        args[[n_arg]] <- T[k]   # could be "T" or "n"
+    # Preserve exact test_call contract for test_ldm_rec_count
+    test_call <- c(
+      list(X = rec_values(x), record_times = rec_times(x), T_value = length(x)),
+      t_args
+    )
+    do.call(tst_fun, test_call)$decision
+  }
 
-        x <- do.call(generator, args)
+  gen_fun <- if (is.character(generator)) get(generator, mode = "function") else generator
+  tst_fun <- if (is.character(test_fun)) get(test_fun, mode = "function") else test_fun
 
-        # Apply test function
-        test_call <- list(X=x, test_args)
-        dec[i] <- do.call(test_fun, test_call)$decision
+  cl <- NULL
+  if (isTRUE(parallel)) {
+    n_workers <- if (is.null(workers)) max(1L, parallel::detectCores(logical = TRUE) - 1L) else workers
+    cl <- parallel::makeCluster(n_workers)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+
+    if (!is.null(source_files) && length(source_files) > 0) {
+      parallel::clusterExport(cl, varlist = "source_files", envir = environment())
+      parallel::clusterEvalQ(cl, {
+        for (f in source_files) sys.source(f, envir = .GlobalEnv)
+        NULL
+      })
+    }
+
+    # Export rec_values / rec_times if present in caller/global env
+    for (fn_name in c("rec_values", "rec_times")) {
+      if (exists(fn_name, mode = "function", inherits = TRUE)) {
+        fn_obj <- get(fn_name, mode = "function", inherits = TRUE)
+        assign(fn_name, fn_obj, envir = environment())
+        parallel::clusterExport(cl, varlist = fn_name, envir = environment())
       }
-      valid <- na.omit(dec)
-      results[j, k+1] <- mean(valid=="no") * 100
     }
   }
 
-  if(length(T) >1) {
-  results[,"average"] <- rowMeans(results[,2:(length(T)+1)])
-  } else {results[,"average"] <- results[,2]}
+  results <- as.data.frame(matrix(0, nrow = length(param_values), ncol = length(T) + 2))
+  results[, 1] <- param_values
+  colnames(results) <- c(param_name, paste0("T_", T), "average")
 
-  results = results %>% mutate(
-    se_average  =  sqrt(average * (100 - average) / n_sim),
+  for (k in seq_along(T)) {
+    t_val <- T[k]
 
-  average_LCL = pmax(
-    0,
-    average - 1.96 * se_average
-  ),
+    for (j in seq_along(param_values)) {
+      param_val <- param_values[j]
+      cell_seed <- if (!is.null(seed)) seed + (k - 1L) * length(param_values) + j else NULL
 
-  average_UCL= pmin(
-    100,
-    average + 1.96 * se_average
+      if (isTRUE(parallel)) {
+        if (!is.null(cell_seed)) {
+          parallel::clusterSetRNGStream(cl, iseed = cell_seed)
+        }
+        dec <- parallel::parSapply(
+          cl = cl,
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          param_val = param_val,
+          t_val = t_val,
+          gen_fun = gen_fun,
+          tst_fun = tst_fun,
+          s_args = series_args,
+          t_args = test_args,
+          p_name = param_name,
+          n_a = n_arg
+        )
+      } else {
+        if (!is.null(cell_seed)) set.seed(cell_seed)
+        dec <- vapply(
+          X = seq_len(n_sim),
+          FUN = run_one_sim,
+          FUN.VALUE = character(1),
+          param_val = param_val,
+          t_val = t_val,
+          gen_fun = gen_fun,
+          tst_fun = tst_fun,
+          s_args = series_args,
+          t_args = test_args,
+          p_name = param_name,
+          n_a = n_arg
+        )
+      }
+
+      valid <- stats::na.omit(dec)
+      results[j, k + 1] <- mean(valid == "no") * 100
+    }
+  }
+
+  if (length(T) > 1) {
+    results[, "average"] <- rowMeans(results[, 2:(length(T) + 1), drop = FALSE])
+  } else {
+    results[, "average"] <- results[, 2]
+  }
+
+  results <- dplyr::mutate(
+    results,
+    se_average = sqrt(average * (100 - average) / n_sim),
+    average_LCL = pmax(0, average - 1.96 * se_average),
+    average_UCL = pmin(100, average + 1.96 * se_average)
   )
-  )
+
   return(results)
 }
+r_files <- list.files("R", pattern = "\\.[Rr]$", full.names = TRUE)
+# simulate_model <- function(param_values, ## vector of values of the parameter that we are simulating upon
+#                            param_name, ## string: the parameter we are simulation upon "gamma", "theta", "scale"...
+#                            T, ## integer: length of the simulated series
+#                            n_sim,  ## integer: number of simulations
+#                            generator, ## function:the function generating the series
+#                            series_args=list(), ## arguments of the generator function other than "T" and the "param_name" we are simulating
+#                            test_fun, ## function: test function
+#                            test_args=list(),
+#                            n_arg="T"){ # could be "T" or "n"
+#
+#   results <- as.data.frame(matrix(0, nrow=length(param_values), ncol=length(T)+2))
+#   results[,1] <- param_values
+#   colnames(results) <- c(param_name, paste0("T_", T), "average")
+#
+#   for (k in seq_along(T)) {
+#     for (j in seq_along(param_values)) {
+#       dec <- rep(NA, n_sim)
+#       for (i in 1:n_sim) {
+#         # Build generator args
+#         args <- series_args
+#         args[[param_name]] <- param_values[j]
+#         args[[n_arg]] <- T[k]   # could be "T" or "n"
+#
+#         x <- do.call(generator, args)
+#
+#         # Apply test function
+#         test_call <- c(list(X=rec_values(x), record_times = rec_times(x), T_value = length(x)), test_args)
+#         dec[i] <- do.call(test_fun, test_call)$decision
+#       }
+#       valid <- na.omit(dec)
+#       results[j, k+1] <- mean(valid=="no") * 100
+#     }
+#   }
+#
+#   if(length(T) >1) {
+#   results[,"average"] <- rowMeans(results[,2:(length(T)+1)])
+#   } else {results[,"average"] <- results[,2]}
+#
+#   results = results %>% mutate(
+#     se_average  =  sqrt(average * (100 - average) / n_sim),
+#
+#   average_LCL = pmax(
+#     0,
+#     average - 1.96 * se_average
+#   ),
+#
+#   average_UCL= pmin(
+#     100,
+#     average + 1.96 * se_average
+#   )
+#   )
+#   return(results)
+# }
 
 # ______________________________________
 # Plotting Function ------------
@@ -543,15 +664,49 @@ m_L_y <- simulate_model(
   param_name = "gamma",
   n_arg = "T",
   test_fun = test_ldm_rec_count,
-  series_args = list(dist="weibull",loc=0, scale=1),
-  test_args = list(alpha = alpha)
+  series_args = list(dist = "frechet", shape = 3, scale = 1),
+  test_args = list(alpha = alpha, obs_type = "records", assumption = "gumbel", distribution = "gumbel"),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
-p = plot_results(m_L_y, "gamma", "ldm vs ynm - Weibull", xlab_name="Gamma (γ)", ymax=100)
+
+p = plot_results(m_L_y, "gamma", "ldm vs ynm - Frechet", xlab_name="Gamma (γ)", ymax=100)
 p
 if(save == TRUE) {
   #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
   save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_rec_count_plot.xlsx"),
-                          sheet = "ynm_weibull_0_1",
+                          sheet = "ynm_frechet_3_1",
+                          p = p,
+                          figure_width = 7,
+                          figure_height = 5,
+                          dpi = 600
+  )
+}
+
+m_L_y <- simulate_model(
+  param_values = gamma,
+  T = T,
+  n_sim = n_sim,
+  generator = ynm_series,
+  param_name = "gamma",
+  n_arg = "T",
+  test_fun = test_ldm_rec_count,
+  series_args = list(dist = "norm", mean = 0 , sd = 1),
+  test_args = list(alpha = alpha, obs_type = "records", assumption = "gumbel", distribution = "gumbel"),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
+)
+
+p = plot_results(m_L_y, "gamma", "ldm vs ynm - Normal", xlab_name="Gamma (γ)", ymax=100)
+p
+if(save == TRUE) {
+  #save_results(m_c_y, paste0(save_path,"/test_iid_serial_independence.xlsx"), "ynm_gumbel_0_1")
+  save_results_with_plot( m_L_y, file = paste0(save_path,"/test_ldm_rec_count_plot.xlsx"),
+                          sheet = "ynm_norm_0_1",
                           p = p,
                           figure_width = 7,
                           figure_height = 5,
@@ -571,7 +726,11 @@ m_L_c <- simulate_model(
   n_arg = "n",           # rgumbel expects n=
   test_fun =  test_ldm_rec_count,
   series_args = list(mean=0),
-  test_args = list(alpha = alpha)
+  test_args = list(alpha = alpha, obs_type = "records", assumption = "gumbel", distribution = "gumbel"),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
 p = plot_results(m_L_c, "sd", title="ldm vs Classical", xlab_name="scale parameter for normal")
 p
@@ -598,8 +757,12 @@ m_L_R <- simulate_model(
   n_arg = "T",
   test_fun =  test_ldm_rec_count,
   series_args = list(dist="cauchy",location=0),
-  test_args = list(alpha = alpha)
-              )
+  test_args = list(alpha = alpha, obs_type = "records", assumption = "gumbel", distribution = "gumbel"),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
+)
 
 p = plot_results(m_L_R, "scale", title= "ldm vs dtrw - Cauchy", xlab_name="Scale (σ²)")
 p
@@ -616,7 +779,7 @@ if(save == TRUE) {
 # ______________________________________
 # H0: ldm vs H1: ldm (should be Low) -------------
 # ______________________________________
-theta_vals <- seq(0.2,0.5,0.1)
+theta_vals <- seq(0.2,0.3,0.05)
 m_L_L <- simulate_model(
   param_values = theta_vals,
   T = T,
@@ -626,9 +789,12 @@ m_L_L <- simulate_model(
   n_arg = "T",
   test_fun = test_ldm_rec_count,
   series_args = list(dist = "gumbel", location=0, scale=1), #list(dist= "norm", mean = 0, sd = 1),
-  test_args = list(alpha = alpha)
+  test_args = list(alpha = alpha, obs_type = "records", assumption = "gumbel", distribution = "gumbel"),
+  parallel = TRUE,
+  workers = 4,
+  seed = 123,
+  source_files = r_files
 )
-
 p = plot_results(m_L_L, "theta", "ldm vs ldm", xlab_name=" Theta (Θ) ", ymax= 20)
 p
 if(save == TRUE) {
