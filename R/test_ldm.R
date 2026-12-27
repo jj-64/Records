@@ -391,6 +391,7 @@ test_ldm_trend <- function(
 # #' Quantile_LDM(T = 20, theta = 0.5, alpha = 0.05)
 # #' # Quantile_LDM <- function(T, theta, scale = 1, alpha = 0.05) {#   S <- stirling_second_kind_ldm(T, theta, scale)##   # Vectorized probability computation#   Prob <- vapply(1:T, function(i) {#     rec_count_dist_ldm(m = i, T = T, theta = theta, scale = scale, s = S)#   }, numeric(1))##   # Cumulative distribution#   CDF <- cumsum(Prob)##   # Return indices closest to alpha/2 and 1 - alpha/2#   return(c(#     which.min(abs(CDF - alpha / 2)),#     which.min(abs(CDF - (1 - alpha / 2)))#   ))#
 
+# test_ldm_rec_count -------------
 #' Hypothesis Test for Number of Records under LDM and Gumbel underlying distribution
 #'
 #' Record-Count Test for the Linear Drift Model (LDM)
@@ -448,6 +449,34 @@ test_ldm_trend <- function(
 #' @param alpha Significance level.
 #' Default is \code{0.05}.
 #'
+#' @param distribution Character string specifying the innovation
+#' distribution. One of \code{"gumbel"}, \code{"weibull"},
+#' \code{"frechet"}, \code{"normal"}, \code{"student"},
+#' or \code{"reverse_weibull"}.
+#' Default is \code{"gumbel"}.
+#'
+#' @param T_value Positive integer, optional specifying the length of the LDM process. Must be
+#' supplied when obs_type = "records"
+#' @param obs_type string, one of "records" or "all" (Default = "all")
+#' @param record_times Numeric vector containing the occurrence times
+#' of the records when \code{obs_type = "records"}.
+#' @param scale Positive numeric scalar specifying the innovation
+#' scale parameter. Default is \code{1}.
+#' For Normal innovations, this corresponds to the standard deviation.
+#' @param shape Positive numeric scalar specifying the shape parameter
+#' for Weibull, Frechet, and reverse-Weibull innovations.
+#' Default is \code{2}.
+#' @param min Lower bound for θ grid search space. Default = 0.0001.
+#' @param max Upper bound for θ grid search space. Default = 5.
+#' @param step Search grid step size (default = 0.01).
+#' @param n_boot Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.
+#' @param seed Optional integer specifying the random seed for
+#' reproducible Monte Carlo simulations. Default is \code{NULL}.
+#' @param n_sim Positive integer specifying the number of Monte Carlo
+#' simulations used to estimate the record-count distribution.
+#' Default is \code{1000}.
+#' Ignored when the analytical method is selected.
+#'
 #' @return A list containing:
 #'
 #' \describe{
@@ -485,69 +514,367 @@ test_ldm_trend <- function(
 #' \code{\link{rec_count_bounds}}
 #'
 #' @examples
-#' set.seed(123)
+#' \dontrun{
+#' #' set.seed(123)
 #' X <- rnorm(50, mean = 0.2 * (1:50))  # Linear drift
 #'
-#' test_ldm_rec_count(X, alpha = 0.05)
-#' @export
-test_ldm_rec_count <-  function(X, alpha = 0.05) {
+#' # A. Complete time series, Gumbel assumption
+#' test_ldm_rec_count(
+#'  X = X,
+#'  obs_type = "all",
+#'  assumption = "gumbel",
+#'  alpha = 0.05
+#'  )
+#'
+#' # $record_count
+#' # [1] 13
+#' #
+#' # $theta_hat
+#' # [1] 0.252318
+#' #
+#' # $var_theta_hat
+#' # [1] 0.006954252
+#' #
+#' # $z_theo
+#' # [1] 3.02568
+#' #
+#' # $drift_detected
+#' # [1] TRUE
+#' #
+#' # $critical_bounds
+#' # lower_bound upper_bound
+#' # 7          19
+#' #
+#' # $decision
+#' # [1] "ldm"
+#' #
+#' # $estimation_method
+#' # [1] "gumbel_indicator_mle"
+#' #
+#' # $assumption
+#' # [1] "gumbel"
+#' #
+#' # $obs_type
+#' # [1] "all"
+#' #
+#' # $T
+#' # [1] 50
+#' #
+#' # $boundary
+#' # [1] "interior"
 
+# B. Record values and record times, Gumbel assumption
+#' test_ldm_rec_count(
+#'  X = rec_values(X),
+#'  record_times = rec_times(X),
+#'  T_value = 50,
+#'  obs_type = "records",
+#'  assumption = "gumbel"
+#' )
+#' # $record_count
+#' # [1] 13
+#' #
+#' # $theta_hat
+#' # [1] 0.252318
+#' #
+#' # $var_theta_hat
+#' # [1] 0.006954252
+#' #
+#' # $z_theo
+#' # [1] 3.02568
+#' #
+#' # $drift_detected
+#' # [1] TRUE
+#' #
+#' # $critical_bounds
+#' # lower_bound upper_bound
+#' # 7          19
+#' #
+#' # $decision
+#' # [1] "ldm"
+#' #
+#' # $estimation_method
+#' # [1] "gumbel_indicator_mle"
+#' #
+#' # $assumption
+#' # [1] "gumbel"
+#' #
+#' # $obs_type
+#' # [1] "records"
+#' #
+#' # $T
+#' # [1] 50
+#' #
+#' # $boundary
+#' # [1] "interior"
+
+#' # C. Complete time series, without Gumbel assumption
+#' test_ldm_rec_count(
+#'  X = X,
+#'  obs_type = "all",
+#'  assumption = "semiparametric",
+#'  n_boot = 1000,
+#'  seed = 123
+#')
+
+#' # $record_count
+#' # [1] 13
+#' #
+#' # $theta_hat
+#' # [1] 0.2123922
+#' #
+#' # $var_theta_hat
+#' # [1] 0.0001055478
+#' #
+#' # $z_theo
+#' # [1] 20.67349
+#' #
+#' # $drift_detected
+#' # [1] TRUE
+#' #
+#' # $critical_bounds
+#' # lower_bound upper_bound
+#' # 6          17
+#' #
+#' # $decision
+#' # [1] "ldm"
+#' #
+#' # $estimation_method
+#' # [1] "theil_sen_residual_bootstrap"
+#' #
+#' # $assumption
+#' # [1] "semiparametric"
+#' #
+#' # $obs_type
+#' # [1] "all"
+#' #
+#' # $T
+#' # [1] 50
+#' #
+#' # $boundary
+#' # [1] NA
+#' }
+#' @export
+test_ldm_rec_count <- function(
+    X,
+    alpha = 0.05,
+    T_value = NULL,
+    obs_type = c("all", "records"),
+    record_times = NULL,
+    assumption = c("gumbel", "semiparametric"),
+    distribution = c("gumbel","weibull", "frechet", "normal","student", "reverse_weibull"),
+    scale = 1,
+    shape = 1,
+    min = 0.0001,
+    max = 5,
+    step = 0.01,
+    n_boot = 500,
+    seed = NULL,
+    n_sim = 1000
+) {
+
+  obs_type <- match.arg(obs_type)
+  assumption <- match.arg(assumption)
+
+  if (!is.numeric(alpha) || length(alpha) != 1L ||
+      !is.finite(alpha) || alpha <= 0 || alpha >= 1) {
+    stop("alpha must be between 0 and 1.")
+  }
+
+  # _______________________________________________________________
+  # 1. Determine observation structure
+  # _______________________________________________________________
+
+  if (obs_type == "all") {
+
+    T <- length(X)
     obs <- rec_count(X)
 
-    alpha = as.numeric(alpha)
+  } else {
 
-    estimate <- estimate_ldm_mle_indicator(
-      X = X,
-      variance = TRUE,
-      scale = 1,
-      min = 0.0001,
-      max = 5,
-      step = 0.01
-    )
-
-    theta_hat <- estimate$param
-    var_theta_hat <- estimate$variance
-
-    z_theo <- theta_hat / sqrt(var_theta_hat)
-
-    drift_detected <-
-      abs(as.numeric(z_theo)) > qnorm(1 - alpha/2)
-
-
-    # Decision rule
-    if (!drift_detected) {
-
-      decision <- "no"
-
-      bounds <- NULL
-
-    } else {
-
-      bounds <- rec_count_bounds(
-        T = length(X),
-        model = "ldm",
-        theta = theta_hat,
-        scale = 1,
-        alpha = alpha
-      )
-
-      decision <- ifelse(
-        obs >= bounds$lower_bound &&
-          obs <= bounds$upper_bound,
-        "ldm",
-        "no"
+    if (is.null(T_value) || is.null(record_times)) {
+      stop(
+        "T_value and record_times are required ",
+        "when obs_type = 'records'."
       )
     }
 
-    list(
-      record_count = obs,
-      theta_hat = theta_hat,
-      var_theta_hat = var_theta_hat,
-      z_theo = z_theo,
-      critical_bounds = c("lower_bound" = bounds$lower_bound, "upper_bound" =bounds$upper_bound ),
-      decision = decision
+    T <- T_value
+    obs <- length(record_times)
+  }
+
+  # _______________________________________________________________
+  #
+  #
+  if(length(X) <4) {
+    return(
+      list(
+        record_count = rec_values(X),
+        theta_hat = 0,
+        var_theta_hat = 0,
+        z_theo = NA,
+        drift_detected = NA,
+        critical_bounds = NA,
+        decision = "no",
+        estimation_method = NA,
+        assumption = NA,
+        obs_type = obs_type,
+        T = T,
+        boundary = NA
+      )
     )
   }
+
+  # _______________________________________________________________
+  # 2. Estimate theta
+  # _______________________________________________________________
+
+  estimate <- estimate_ldm_mle_indicator(
+    X = X,
+    variance = TRUE,
+    scale = scale,
+    min = min,
+    max = max,
+    step = step,
+    obs_type = obs_type,
+    record_times = record_times,
+    T_value = T,
+    assumption = assumption,
+    n_boot = n_boot,
+    seed = seed
+  )
+
+  theta_hat <- estimate$param
+  var_theta_hat <- estimate$variance
+
+  # _______________________________________________________________
+  # 3. Test for positive drift
+  # _______________________________________________________________
+
+  z_theo <- NA_real_
+  drift_detected <- NA
+
+  if (is.finite(var_theta_hat) && var_theta_hat > 0) {
+
+    z_theo <- theta_hat / sqrt(var_theta_hat)
+
+    drift_detected <- abs(z_theo) >
+      qnorm(1 - alpha / 2)
+  }
+
+  # _______________________________________________________________
+  # 4. Record-count compatibility
+  # _______________________________________________________________
+
+  bounds <- c(
+    lower_bound = NA_real_,
+    upper_bound = NA_real_
+  )
+
+  decision <- "no"
+
+  if (isTRUE(drift_detected)) {
+
+    bounds_result <- rec_count_bounds(
+      T = T,
+      model = "ldm",
+      theta = theta_hat,
+      scale = scale,
+      alpha = alpha,
+      distribution = distribution,
+      shape = shape,
+      n_sim = n_sim,
+      method = "auto"
+    )
+
+    bounds <- c(
+      lower_bound = bounds_result$lower_bound,
+      upper_bound = bounds_result$upper_bound
+    )
+
+    if (obs >= bounds["lower_bound"] &&
+        obs <= bounds["upper_bound"]) {
+      decision <- "ldm"
+    }
+  }
+
+  # _______________________________________________________________
+  # 5. Return results
+  # _______________________________________________________________
+
+  list(
+    record_count = obs,
+    theta_hat = theta_hat,
+    var_theta_hat = var_theta_hat,
+    z_theo = z_theo,
+    drift_detected = drift_detected,
+    critical_bounds = bounds,
+    decision = decision,
+    estimation_method = estimate$method,
+    assumption = assumption,
+    obs_type = obs_type,
+    T = T,
+    boundary = estimate$boundary
+  )
+}
+# test_ldm_rec_count <-  function(X, alpha = 0.05, T_value = NULL) {
+#
+#     obs <- rec_count(X)
+#
+#     alpha = as.numeric(alpha)
+#
+#     estimate <- estimate_ldm_mle_indicator(
+#       X = X,
+#       variance = TRUE,
+#       scale = 1,
+#       min = 0.0001,
+#       max = 5,
+#       step = 0.01
+#     )
+#
+#     theta_hat <- estimate$param
+#     var_theta_hat <- estimate$variance
+#
+#     z_theo <- theta_hat / sqrt(var_theta_hat)
+#
+#     drift_detected <-
+#       abs(as.numeric(z_theo)) > qnorm(1 - alpha/2)
+#
+#
+#     # Decision rule
+#     if (!drift_detected) {
+#
+#       decision <- "no"
+#
+#       bounds <- NULL
+#
+#     } else {
+#
+#       bounds <- rec_count_bounds(
+#         T = length(X),
+#         model = "ldm",
+#         theta = theta_hat,
+#         scale = 1,
+#         alpha = alpha
+#       )
+#
+#       decision <- ifelse(
+#         obs >= bounds$lower_bound &&
+#           obs <= bounds$upper_bound,
+#         "ldm",
+#         "no"
+#       )
+#     }
+#
+#     list(
+#       record_count = obs,
+#       theta_hat = theta_hat,
+#       var_theta_hat = var_theta_hat,
+#       z_theo = z_theo,
+#       critical_bounds = c("lower_bound" = bounds$lower_bound, "upper_bound" =bounds$upper_bound ),
+#       decision = decision
+#     )
+#   }
 
 ## ----------- Two-stage based on Şen Slope  ---------------- ##########
 
