@@ -80,7 +80,8 @@ rec_count_stats <- function(model,
   stop("Unknown stat: ", stat)
 }
 
-## iid -------------------
+# iid -------------------
+## rec_count_mean_iid ------
 #'Exact Expected number of records in Classical Model
 #'
 #' The average expected number of records in an i.i.d process. It is distribution-free,
@@ -103,7 +104,7 @@ rec_count_mean_iid = function(T){
   #}
 }
 
-
+## rec_count_var_iid -------
 #Variance of number of records
 #' Variance of number of records in Classical Model
 #'
@@ -128,6 +129,7 @@ rec_count_var_iid = function(T){
   sum( 1/(1:T) ) -  sum( 1/(1:T)^2 )
 }
 
+## helper -----
 # ## Fucntion needed to compute the distribution of number of records
 
 #' Stirling function of the first kind in Classical
@@ -147,6 +149,7 @@ Stirling_first_kind = function(n, k){
   as.numeric ( abs(gmp::Stirling1(n=n, k=k)) )
 }
 
+## rec_count_dist_iid ------
 #' Distribution of number of records in Classical Model
 #'
 #' Exact distribution of the number of records in classical model. The function
@@ -188,7 +191,9 @@ rec_count_dist_iid = function(m,T,s=NA){
   s / factorial(T)
 }
 
-## DTRW ----------------------
+# DTRW ----------------------
+
+## rec_count_mean_dtrw---
 #' Exact Expected number of records in DTRW Model
 #'
 #' The average exact expected number of records in a DTRW process.
@@ -218,6 +223,7 @@ rec_count_mean_dtrw <- function(T, approximate = FALSE) {
   return((2*T+1)*choose(2*T,T)*2^(-2*T)) }
 }
 
+## rec_count_var_dtrw ----
 ## Variance of expected number of Records DTRW
 #' Variance of number of records in DTRW Model
 #'
@@ -261,7 +267,7 @@ rec_count_var_dtrw = function(T, approximate = FALSE){
   }
 }
 
-
+## rec_count_dist_dtrw------
 #' Approximated Distribution of number of records in DTRW Model
 #'
 #'Exact and approximate distribution of the number of records in DTRW model.
@@ -304,7 +310,7 @@ rec_count_dist_dtrw=function(m,T, approximate = FALSE){
   }
 }
 
-
+## Survival --------
 #' Survival Probability
 #'
 #'Probability of \eqn{{X_1, ..., X_n}} to stay below zero
@@ -318,6 +324,7 @@ rec_count_dist_dtrw=function(m,T, approximate = FALSE){
 #' # [1] 0.1761971
 Survival = function(n){ 2^(-2*n) * choose(2*n,n)}
 
+## FirstPass-----
 #' First Pass probability
 #'
 #'Probability of \eqn{{X_1, ..., X_n-1}} to stay below zero and \eqn{X_n} to pass zero for the first time
@@ -331,8 +338,9 @@ Survival = function(n){ 2^(-2*n) * choose(2*n,n)}
 #' # [1] 0.009273529
 FirstPass=function(n){Survival(n-1)-Survival(n)}
 
-## LDM --------------
+# LDM --------------
 
+## rec_count_mean_ldm -------
 ### Expected number of records LDM
 #'  Expected number of records in Linear Drift Model (LDM)
 #'
@@ -396,7 +404,7 @@ rec_count_mean_ldm <- function(T, theta, dist = c("beta", "gumbel", "weibull", "
 }
 
 
-
+## rec_count_var_ldm -----
 ### Variance of the number of Records LDM
 #'  Variance of the number of records in Linear Drift Model (LDM)
 #'
@@ -473,7 +481,7 @@ rec_count_var_ldm <- function(T,
 #
 # ## Fucntion needed to compute the distribution of number of records
 
-
+## Helper ------
 #' Stirling function of the second kind in LDM
 #'
 #' Stirling function of the second kind in the case of LDM process. It is used later to compute the distribution of number of records
@@ -522,7 +530,8 @@ stirling_second_kind_ldm = function(T,theta,scale=1){  ## compute stirling numbe
   }
   return(s)
 }
-# LDM ----------
+
+## rec_count_dist_ldm ----------
 #' Distribution of the Number of Records in an LDM Process
 #'
 #' @description
@@ -669,7 +678,7 @@ stirling_second_kind_ldm = function(T,theta,scale=1){  ## compute stirling numbe
 #'
 #' @param n_sim Positive integer specifying the number of Monte Carlo
 #' simulations used to estimate the record-count distribution.
-#' Default is \code{100000}.
+#' Default is \code{1000}.
 #' Ignored when the analytical method is selected.
 #'
 #' @param seed Optional integer specifying the random seed for
@@ -776,7 +785,7 @@ stirling_second_kind_ldm = function(T,theta,scale=1){  ## compute stirling numbe
 #'     distribution = dist,
 #'     shape = 2,
 #'     df = 5,
-#'     n_sim = 100000,
+#'     n_sim = 1000,
 #'     seed = 123
 #'   )
 #' })
@@ -814,7 +823,7 @@ rec_count_dist_ldm <- function(
     ),
     shape = 2,
     df = 5,
-    n_sim = 100000,
+    n_sim = 1000,
     seed = NULL,
     s = NULL,
     method = c("auto", "analytical", "simulation")
@@ -823,9 +832,9 @@ rec_count_dist_ldm <- function(
   distribution <- match.arg(distribution)
   method <- match.arg(method)
 
-  # ============================================================
+  # ____________________________________________________________
   # 1. Input validation
-  # ============================================================
+  # ____________________________________________________________
 
   if (!is.numeric(T) || length(T) != 1 ||
       T < 1 || T != floor(T)) {
@@ -858,9 +867,9 @@ rec_count_dist_ldm <- function(
     stop("df must be positive.")
   }
 
-  # ============================================================
+  # ____________________________________________________________
   # 2. Select method
-  # ============================================================
+  # ____________________________________________________________
 
   if (method == "auto") {
     method <- if (distribution == "gumbel") {
@@ -870,9 +879,9 @@ rec_count_dist_ldm <- function(
     }
   }
 
-  # ============================================================
+  # ____________________________________________________________
   # 3. Analytical Gumbel case
-  # ============================================================
+  # ____________________________________________________________
 
   if (method == "analytical") {
 
@@ -921,9 +930,9 @@ rec_count_dist_ldm <- function(
     return(probabilities)
   }
 
-  # ============================================================
+  # ____________________________________________________________
   # 4. Innovation generator
-  # ============================================================
+  # ____________________________________________________________
 
   generate_innovations <- function(n) {
 
@@ -971,9 +980,9 @@ rec_count_dist_ldm <- function(
     )
   }
 
-  # ============================================================
+  # ____________________________________________________________
   # 5. Monte Carlo simulation
-  # ============================================================
+  # ____________________________________________________________
 
   if (!is.null(seed)) {
     set.seed(seed)
@@ -1005,9 +1014,9 @@ rec_count_dist_ldm <- function(
     )
   }
 
-  # ============================================================
+  # ____________________________________________________________
   # 6. Estimate record-count probabilities
-  # ============================================================
+  # ____________________________________________________________
 
   frequencies <- tabulate(
     counts,
@@ -1032,8 +1041,9 @@ rec_count_dist_ldm <- function(
 #   return(exp(-theta*T/scale) * s[T,m]/ p)
 # }
 
-## YNM-Nevzorov -----------------
+# YNM-Nevzorov -----------------
 
+## rec_count_mean_ynm --------
 ### Expected number of records in YANG-Nevzorov process
 #' Expected number of records in YANG-Nevzorov process
 #'
@@ -1065,6 +1075,7 @@ rec_count_mean_ynm = function(T,gamma){
   return(sum(s))
 }
 
+## rec_count_var_ynm ------
 #'  Variance of number of records in YANG-Nevzorov process
 #'
 #' The variance of number of records in a YANG-Nevzorov process.
@@ -1098,6 +1109,7 @@ rec_count_var_ynm = function(T, gamma){
    return(sum(s)-sum(s2))
 }
 
+## heper ----
 ## helper function for computing
 u_t_YNM = function(t, gamma) {(1-gamma^t)/(gamma^t * (1- gamma))}
 
@@ -1164,8 +1176,7 @@ stirling_second_kind_ynm = function(T,gamma){  ## compute stirling number of sec
   return(s)
 }
 
-
-
+## rec_count_dist_ynm ------
 #' Distribution of number of records in YANG-Nevzorov (YN) process
 #'
 #'Distribution of the number of records YANG-Nevzorov (YN) process. The function computes the probability of observing \eqn{m} records in a process of length \eqn{T}.
@@ -1208,7 +1219,8 @@ rec_count_dist_ynm <- function(m, T, gamma, s = NULL) {
   return(s[T, m] / ((gamma^T) * p))
 }
 
-## Record count acceptance bounds --------------
+
+# Record count acceptance bounds --------------
 #' Compute Record-Count Acceptance Bounds
 #'
 #' Computes lower and upper critical bounds for the number of records
@@ -1424,7 +1436,7 @@ rec_count_bounds <- function(
       S <- stirling_second_kind_ldm(
         T = T,
         theta = args$theta,
-        scale = scale
+        scale = args$scale
       )
 
       sapply(
@@ -1434,8 +1446,12 @@ rec_count_bounds <- function(
             m = m,
             T = T,
             theta = args$theta,
-            scale = scale,
-            s = S
+            scale = args$scale,
+            s = S,
+            distribution = args$distribution,
+            shape = args$shape,
+            df = args$df,
+            method = args$method
           )
         }
       )
