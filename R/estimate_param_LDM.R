@@ -259,7 +259,8 @@ estimate_ldm_moments_unbias <- function(X, variance = TRUE, scale = 1) {
 #' @param assumption String. "gumbel" if using the MLE expression under Gumbel Assumption or "semiparametric"
 #' to use robust Theil–Sen slope estimation from the complete series, with bootstrap variance.
 #' @param n_boot Numerical. Default is 500. number of boot-strap in the case of semiparametric assumption.
-#' @param seed Numerical. Default is NULL. Number of seed to use.
+#' @param seed Optional integer specifying the random seed for
+#' reproducible Monte Carlo simulations. Default is \code{NULL}.
 #'
 #' @details
 #' The log-likelihood is:
